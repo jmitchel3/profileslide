@@ -135,14 +135,16 @@ print("Gesture sensitivity & progress checks passed")
 
 // Preferences round-trip and ClosedProfileAction confirmClosed toggle.
 var prefs = AppPreferences()
-precondition(prefs.syncWindowFrame && prefs.showSwitchHUD && prefs.hapticFeedback && prefs.confirmClosedProfiles)
+precondition(prefs.syncWindowFrame && prefs.showSwitchHUD && prefs.hapticFeedback && prefs.confirmClosedProfiles && prefs.lockPinnedTabs)
 precondition(!prefs.showMenuBarItem)
 precondition(!AppPreferences(json: [:]).showMenuBarItem)
+precondition(AppPreferences(json: [:]).lockPinnedTabs)
 prefs.syncWindowFrame = false
 prefs.swipeSensitivity = .firm
 prefs.reverseSwipe = true
 prefs.confirmClosedProfiles = false
 prefs.showMenuBarItem = true
+prefs.lockPinnedTabs = false
 let decodedPrefs = AppPreferences(json: prefs.jsonFields)
 precondition(decodedPrefs == prefs)
 precondition(ClosedProfileAction(selecting: grace.dir, at: 1, pending: nil, shortcutsEnabled: true, confirmClosed: false) == .open)
@@ -236,3 +238,57 @@ precondition(pickChromeIndex([dying, userChrome]) == 1)
 // A second regular Chrome (e.g. a headed test browser) loses to the active one.
 let activeChrome = ChromeCandidate(regular: true, active: true, terminated: false)
 precondition(pickChromeIndex([userChrome, activeChrome]) == 1)
+
+// Pinned tab title detection (horizontal / non-split fallback).
+precondition(isPinnedTabTitle("New session - Claude - Pinned"))
+precondition(isPinnedTabTitle("Inbox - Mail - Pinned - High memory usage - 854 MB"))
+precondition(!isPinnedTabTitle("Inbox - Mail"))
+precondition(!isPinnedTabTitle("Pinned notes"))
+precondition(!isPinnedTabTitle("Docs - Pinnedly"))
+
+// Arc-style ⌘W pinned tab close routing.
+let pinnedRight = TabItemDescriptor(index: 0, isPinned: true, isSelected: true, title: "Claude - Pinned",
+                                    frame: CGRect(x: 122, y: 93, width: 106, height: 32))
+let pinnedLeft = TabItemDescriptor(index: 1, isPinned: true, isSelected: false, title: "Inbox - Pinned",
+                                   frame: CGRect(x: 12, y: 93, width: 106, height: 32))
+let unpinnedSecond = TabItemDescriptor(index: 2, isPinned: false, isSelected: false, title: "Docs",
+                                       frame: CGRect(x: 12, y: 167, width: 216, height: 30))
+let unpinnedFirst = TabItemDescriptor(index: 3, isPinned: false, isSelected: false, title: "Dashboard",
+                                      frame: CGRect(x: 12, y: 135, width: 216, height: 30))
+
+// Unpinned active tab -> pass ⌘W through to Chrome.
+let activeUnpinned = TabItemDescriptor(index: 3, isPinned: false, isSelected: true, title: "Dashboard",
+                                       frame: CGRect(x: 12, y: 135, width: 216, height: 30))
+let inactivePinned = TabItemDescriptor(index: 0, isPinned: true, isSelected: false, title: "Claude - Pinned",
+                                       frame: CGRect(x: 122, y: 93, width: 106, height: 32))
+precondition(pinnedTabCloseAction(tabs: [inactivePinned, activeUnpinned]) == .passThrough)
+precondition(pinnedTabCloseAction(tabs: []) == .passThrough)
+
+// Active pinned tab with unpinned tabs: prefer remembered index, then remembered title, then first visual unpinned.
+let mixedTabs = [pinnedRight, pinnedLeft, unpinnedSecond, unpinnedFirst]
+precondition(pinnedTabCloseAction(tabs: mixedTabs, lastActiveUnpinnedIndex: 2, lastActiveUnpinnedTitle: "Dashboard") == .switchToTab(index: 2))
+precondition(pinnedTabCloseAction(tabs: mixedTabs, lastActiveUnpinnedIndex: 99, lastActiveUnpinnedTitle: "Docs") == .switchToTab(index: 2))
+precondition(pinnedTabCloseAction(tabs: mixedTabs, lastActiveUnpinnedIndex: nil, lastActiveUnpinnedTitle: "Closed Tab") == .switchToTab(index: 3))
+precondition(pinnedTabCloseAction(tabs: mixedTabs) == .switchToTab(index: 3))
+
+// Only pinned tabs: cycle in visual row-major order (left-to-right even if AX order is reversed) and wrap.
+precondition(pinnedTabCloseAction(tabs: [pinnedRight, pinnedLeft]) == .switchToTab(index: 1))
+let pinnedLeftSelected = TabItemDescriptor(index: 1, isPinned: true, isSelected: true, title: "Inbox - Pinned",
+                                           frame: CGRect(x: 12, y: 93, width: 106, height: 32))
+precondition(pinnedTabCloseAction(tabs: [inactivePinned, pinnedLeftSelected]) == .switchToTab(index: 0))
+
+// Lone pinned tab in window: stay locked rather than closing the tab/window.
+precondition(pinnedTabCloseAction(tabs: [pinnedRight]) == .stayLocked)
+
+// Middle-click tab-strip gating and pinned-tab hit testing.
+let winRect = CGRect(x: 0, y: 0, width: 1400, height: 900)
+let sidebarRect = CGRect(x: 0, y: 80, width: 240, height: 820)
+precondition(!shouldInspectTabStripForMiddleClick(point: CGPoint(x: 700, y: 400), windowFrame: winRect, sidebarFrame: sidebarRect))
+precondition(!shouldInspectTabStripForMiddleClick(point: CGPoint(x: 1500, y: 100), windowFrame: winRect, sidebarFrame: sidebarRect))
+precondition(shouldInspectTabStripForMiddleClick(point: CGPoint(x: 50, y: 105), windowFrame: winRect, sidebarFrame: sidebarRect))
+precondition(shouldInspectTabStripForMiddleClick(point: CGPoint(x: 300, y: 30), windowFrame: winRect, sidebarFrame: nil))
+precondition(!shouldInspectTabStripForMiddleClick(point: CGPoint(x: 300, y: 300), windowFrame: winRect, sidebarFrame: nil))
+precondition(isMiddleClickOnPinnedTab(at: CGPoint(x: 150, y: 105), tabs: mixedTabs))
+precondition(!isMiddleClickOnPinnedTab(at: CGPoint(x: 50, y: 150), tabs: mixedTabs))
+precondition(!isMiddleClickOnPinnedTab(at: CGPoint(x: 500, y: 500), tabs: mixedTabs))
+print("Pinned tab protection checks passed")

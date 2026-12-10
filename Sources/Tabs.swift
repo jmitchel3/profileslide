@@ -174,6 +174,7 @@ func moveCurrentTab(to target: Profile) {
     guard let chrome = chromeApp() else { return }
     let app = chromeAX(chrome)
     let sourceWindowFrame = element(app, kAXFocusedWindowAttribute).flatMap(frame)
+    let keepPinnedSource = lockPinnedTabsEnabled() && isFocusedTabPinned()
 
     let script = """
     tell application id "com.google.Chrome"
@@ -229,35 +230,40 @@ func moveCurrentTab(to target: Profile) {
                 pendingOpen.clear(ifDir: target.dir)
             }) else { return }
 
-            // Close the exact source tab in the source window by window ID and matching active URL.
-            let closeScript = """
-            tell application id "com.google.Chrome"
-                repeat with w in windows
-                    if (id of w) is \(wid) then
-                        if (URL of active tab of w) is "\(url.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))" then
-                            close active tab of w
+            if !keepPinnedSource {
+                // Close the exact source tab in the source window by window ID and matching active URL.
+                let closeScript = """
+                tell application id "com.google.Chrome"
+                    repeat with w in windows
+                        if (id of w) is \(wid) then
+                            if (URL of active tab of w) is "\(url.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))" then
+                                close active tab of w
+                            end if
+                            exit repeat
                         end if
-                        exit repeat
-                    end if
-                end repeat
-            end tell
-            """
-            tabQueue.asyncAfter(deadline: .now() + 0.12) {
-                let closer = Process()
-                closer.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                closer.arguments = ["-e", closeScript]
-                try? closer.run()
-                closer.waitUntilExit()
+                    end repeat
+                end tell
+                """
+                tabQueue.asyncAfter(deadline: .now() + 0.12) {
+                    let closer = Process()
+                    closer.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                    closer.arguments = ["-e", closeScript]
+                    try? closer.run()
+                    closer.waitUntilExit()
+                }
             }
 
             performSwitchHaptic()
-            log("moved tab \(displayHost(url)) -> \(target.name)")
+            log("\(keepPinnedSource ? "copied pinned" : "moved") tab \(displayHost(url)) -> \(target.name)")
             let visible = orderedProfiles()
             var openDirs = openProfileDirs()
             openDirs.insert(target.dir)
+            let subtitle = keepPinnedSource
+                ? "Opened \(displayHost(url)) · pinned tab kept"
+                : "Moved \(displayHost(url))"
             SwitchHUD.shared.show(profile: target, profiles: visible, openDirs: openDirs,
-                                  subtitle: "Moved \(displayHost(url))", over: sourceWindowFrame)
-            overlay?.flash(name: "Moved to \(target.name)")
+                                  subtitle: subtitle, over: sourceWindowFrame)
+            overlay?.flash(name: "\(keepPinnedSource ? "Copied" : "Moved") to \(target.name)")
         }
     }
 }

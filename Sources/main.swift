@@ -145,6 +145,7 @@ func shortcutsEnabled() -> Bool { preferences().controlNumberShortcuts }
 func arrowShortcutsEnabled() -> Bool { preferences().arrowShortcuts }
 func quickSwitcherEnabled() -> Bool { preferences().quickSwitcherEnabled }
 func globalQuickSwitcherEnabled() -> Bool { preferences().globalQuickSwitcherEnabled }
+func lockPinnedTabsEnabled() -> Bool { preferences().lockPinnedTabs }
 
 func configEntries() -> [ConfigEntry] {
     let mtime = (try? FileManager.default.attributesOfItem(atPath: configURL.path))?[.modificationDate] as? Date
@@ -1072,6 +1073,7 @@ final class Overlay {
             window = nil
             lastSidebarFrame = nil
             lastWindowFrame = nil
+            PinnedTabTracker.shared.resetObservedWindow()
             teardownObserver()
             timer?.invalidate(); timer = nil
             panel.orderOut(nil)
@@ -1167,6 +1169,7 @@ final class Overlay {
         let sidebar = sidebarFrame(in: w)
         lastSidebarFrame = sidebar
         sidebarMissing = sidebar == nil
+        PinnedTabTracker.shared.noteFocusedWindow(w, title: str(w, kAXTitleAttribute) ?? "")
         guard let f = sidebar, f.width > Self.minimumDotsWidth else { panel.orderOut(nil); return }
 
         let all = orderedProfiles(includeHidden: true)

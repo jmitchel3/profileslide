@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(cd "$(dirname "$0")/.." && pwd -P)"
 mkdir -p build/tests
-swiftc -module-cache-path build/tests/module-cache Sources/ScrollGesture.swift Sources/Profiles.swift Tests/main.swift -o build/tests/regressions
+swiftc -module-cache-path build/tests/module-cache Sources/ScrollGesture.swift Sources/Profiles.swift Sources/PinnedTabLogic.swift Tests/main.swift -o build/tests/regressions
 build/tests/regressions
 swiftc -module-cache-path build/tests/module-cache Sources/PromptInput.swift Tests/PromptInput/main.swift -o build/tests/prompt-input
 build/tests/prompt-input

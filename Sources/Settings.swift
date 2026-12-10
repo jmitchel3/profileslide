@@ -319,6 +319,15 @@ struct SettingsView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
+            Section {
+                Toggle("Lock pinned tabs", isOn: $model.prefs.lockPinnedTabs)
+            } header: {
+                Text("Tabs")
+            } footer: {
+                Text("Pressing ⌘W on a pinned tab switches to another tab instead of closing it, and middle-clicking a pinned tab won't close it.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
             Section("General") {
                 Toggle("Show in menu bar", isOn: $model.prefs.showMenuBarItem)
                 Button("Show Setup Guide…") { SetupGuide.shared.show() }

@@ -127,12 +127,27 @@ func handleKey(_ event: CGEvent) -> CGEvent? {
     }
 
     cancelProfileInput()
+
+    // Arc-style pinned tab protection: ⌘W on a pinned tab jumps to another tab instead of closing it.
+    if mods == .maskCommand, code == keyW, lockPinnedTabsEnabled(),
+       handlePinnedTabCloseShortcut(isRepeat: isRepeat) {
+        return nil
+    }
+
     return event
 }
 
-func handleMouseDown(_ event: CGEvent) -> CGEvent {
+func handleMouseDown(_ event: CGEvent) -> CGEvent? {
     let inPrompt = OpenPrompt.shared.receivesMouseDown(event)
     let inSwitcher = QuickSwitcher.shared.receivesMouseDown(event)
     if !inPrompt && !inSwitcher { cancelProfileInput() }
+    if !inPrompt && !inSwitcher,
+       event.type == .otherMouseDown,
+       event.getIntegerValueField(.mouseEventButtonNumber) == 2,
+       chromeApp()?.isActive == true,
+       lockPinnedTabsEnabled(),
+       handlePinnedTabMiddleClick(at: event.location) {
+        return nil
+    }
     return event
 }

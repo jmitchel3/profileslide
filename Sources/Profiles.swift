@@ -43,6 +43,7 @@ struct AppPreferences: Equatable {
     var swipeSensitivity: SwipeSensitivity = .balanced
     var confirmClosedProfiles = true
     var showMenuBarItem = false
+    var lockPinnedTabs = true
 
     init() {}
 
@@ -58,6 +59,7 @@ struct AppPreferences: Equatable {
         swipeSensitivity = SwipeSensitivity(rawValue: json["swipeSensitivity"] as? String ?? "") ?? .balanced
         confirmClosedProfiles = (json["confirmClosedProfiles"] as? Bool) ?? true
         showMenuBarItem = (json["showMenuBarItem"] as? Bool) ?? false
+        lockPinnedTabs = (json["lockPinnedTabs"] as? Bool) ?? true
     }
 
     var jsonFields: [String: Any] {
@@ -73,6 +75,7 @@ struct AppPreferences: Equatable {
             "swipeSensitivity": swipeSensitivity.rawValue,
             "confirmClosedProfiles": confirmClosedProfiles,
             "showMenuBarItem": showMenuBarItem,
+            "lockPinnedTabs": lockPinnedTabs,
         ]
     }
 }
