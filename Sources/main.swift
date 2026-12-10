@@ -610,9 +610,19 @@ func isOverSidebar(_ p: CGPoint, chromePid: pid_t) -> Bool {
     guard let win = chain.last, role(win) == kAXWindowRole, let wf = frame(win) else { return false }
     let roles = chain.compactMap(role)
     if roles.contains("AXWebArea") || roles.contains("AXTextField") { return false }
-    let yes = chain.contains { isTabStrip($0, windowFrame: wf) }
+    let yes = chain.contains { isTabStrip($0, windowFrame: wf) || containsTabStrip($0, at: p, windowFrame: wf) }
     log("hit-test \(Int(p.x)),\(Int(p.y)) -> \(yes ? "sidebar" : "not sidebar")")
     return yes
+}
+
+/// Chrome 159+ lays empty full-height groups over the sidebar, so hits land on a sibling of the tab
+/// column rather than inside it. Accept the sidebar container when its tab column covers the point.
+func containsTabStrip(_ e: AXUIElement, at p: CGPoint, windowFrame wf: CGRect) -> Bool {
+    guard role(e) == "AXGroup", let f = frame(e), isSidebarFrame(f, in: wf) else { return false }
+    return children(e).contains { c in
+        guard let cf = frame(c), cf.contains(p) else { return false }
+        return isTabStrip(c, windowFrame: wf)
+    }
 }
 
 // MARK: Overlay (profile dots)
