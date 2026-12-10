@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.14 (2026-12-10)
+
+- Recognize swipes over Chrome 159's sidebar overlay layers
+
 ## 0.0.13 (2026-12-10)
 
 - Detect Chrome's vertical tab sidebar in windows with few tabs
