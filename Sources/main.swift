@@ -87,8 +87,15 @@ func axScreenRects() -> [CGRect] {
     }
 }
 
+/// The user's Chrome. Automation tools (Puppeteer, agent-browser) run headless Chrome under the same
+/// bundle ID, and LaunchServices may list them first, so taking `.first` latches onto a process that
+/// never activates after the real Chrome restarts or updates.
 func chromeApp() -> NSRunningApplication? {
-    NSRunningApplication.runningApplications(withBundleIdentifier: chromeBundleID).first
+    let apps = NSRunningApplication.runningApplications(withBundleIdentifier: chromeBundleID)
+    let pick = pickChromeIndex(apps.map {
+        ChromeCandidate(regular: $0.activationPolicy == .regular, active: $0.isActive, terminated: $0.isTerminated)
+    })
+    return pick.map { apps[$0] }
 }
 
 func chromeAX(_ chrome: NSRunningApplication) -> AXUIElement {

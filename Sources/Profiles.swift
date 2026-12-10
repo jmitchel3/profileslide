@@ -380,3 +380,16 @@ func matchTabWindows(axWindows: [AXWindowDescriptor], scriptWindows: [ScriptWind
     }
     return result
 }
+
+struct ChromeCandidate {
+    let regular: Bool
+    let active: Bool
+    let terminated: Bool
+}
+
+/// Prefers the active Chrome, then any live Chrome with a Dock presence. Headless instances
+/// (activation policy `.prohibited`) and terminating ones are never picked.
+func pickChromeIndex(_ candidates: [ChromeCandidate]) -> Int? {
+    let live = candidates.indices.filter { candidates[$0].regular && !candidates[$0].terminated }
+    return live.first { candidates[$0].active } ?? live.first
+}

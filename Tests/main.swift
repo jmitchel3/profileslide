@@ -223,3 +223,16 @@ precondition(pendingTracker.current != nil)
 pendingTracker.clear(ifDir: grace.dir)
 precondition(pendingTracker.current == nil)
 print("Pending profile open checks passed")
+
+// Headless automation Chrome listed ahead of the user's Chrome must not be picked.
+let headless = ChromeCandidate(regular: false, active: false, terminated: false)
+let userChrome = ChromeCandidate(regular: true, active: false, terminated: false)
+precondition(pickChromeIndex([headless, headless, userChrome]) == 2)
+precondition(pickChromeIndex([headless]) == nil)
+precondition(pickChromeIndex([]) == nil)
+// After an update relaunch, the old terminating process loses to the new one.
+let dying = ChromeCandidate(regular: true, active: false, terminated: true)
+precondition(pickChromeIndex([dying, userChrome]) == 1)
+// A second regular Chrome (e.g. a headed test browser) loses to the active one.
+let activeChrome = ChromeCandidate(regular: true, active: true, terminated: false)
+precondition(pickChromeIndex([userChrome, activeChrome]) == 1)
