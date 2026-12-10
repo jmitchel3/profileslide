@@ -104,10 +104,12 @@ func chromeAX(_ chrome: NSRunningApplication) -> AXUIElement {
     return app
 }
 
-/// The vertical tab strip: an AXTabGroup taller than half the window.
+/// The vertical tab strip: a sidebar-shaped AXTabGroup, or (Chrome 159+, which sizes the tab group
+/// to its tabs) the sidebar-shaped column holding the tab group and the New Tab button.
 func isTabStrip(_ e: AXUIElement, windowFrame wf: CGRect) -> Bool {
-    guard role(e) == "AXTabGroup", let f = frame(e) else { return false }
-    return isSidebarFrame(f, in: wf)
+    guard let r = role(e), r == "AXTabGroup" || r == "AXGroup",
+          let f = frame(e), isSidebarFrame(f, in: wf) else { return false }
+    return r == "AXTabGroup" || children(e).contains { role($0) == "AXTabGroup" }
 }
 
 func isSidebarFrame(_ f: CGRect, in wf: CGRect) -> Bool {
