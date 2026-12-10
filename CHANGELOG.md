@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.15 (2026-12-10)
+
+- Lock pinned tabs so ⌘W switches to another tab instead of closing them
+
 ## 0.0.14 (2026-12-10)
 
 - Recognize swipes over Chrome 159's sidebar overlay layers
