@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.12 (2026-12-10)
+
+- Ignore headless Chrome instances so switching survives Chrome restarts and updates
+
 ## 0.0.11 (2026-11-25)
 
 - Open Chrome profiles via Profiles menu or direct executable to eliminate launch delays
