@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.13 (2026-12-10)
+
+- Detect Chrome's vertical tab sidebar in windows with few tabs
+
 ## 0.0.12 (2026-12-10)
 
 - Ignore headless Chrome instances so switching survives Chrome restarts and updates
