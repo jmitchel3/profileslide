@@ -321,10 +321,11 @@ struct SettingsView: View {
 
             Section {
                 Toggle("Lock pinned tabs", isOn: $model.prefs.lockPinnedTabs)
+                Toggle("Lock tabs in tab groups", isOn: $model.prefs.lockTabGroups)
             } header: {
                 Text("Tabs")
             } footer: {
-                Text("Pressing ⌘W on a pinned tab switches to another tab instead of closing it, and middle-clicking a pinned tab won't close it.")
+                Text("Pressing ⌘W on a locked tab switches to another tab instead of closing it, and middle-clicking won't close locked tabs or tab groups.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
 

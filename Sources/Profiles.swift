@@ -44,6 +44,7 @@ struct AppPreferences: Equatable {
     var confirmClosedProfiles = true
     var showMenuBarItem = false
     var lockPinnedTabs = true
+    var lockTabGroups = true
 
     init() {}
 
@@ -60,6 +61,7 @@ struct AppPreferences: Equatable {
         confirmClosedProfiles = (json["confirmClosedProfiles"] as? Bool) ?? true
         showMenuBarItem = (json["showMenuBarItem"] as? Bool) ?? false
         lockPinnedTabs = (json["lockPinnedTabs"] as? Bool) ?? true
+        lockTabGroups = (json["lockTabGroups"] as? Bool) ?? true
     }
 
     var jsonFields: [String: Any] {
@@ -76,6 +78,7 @@ struct AppPreferences: Equatable {
             "confirmClosedProfiles": confirmClosedProfiles,
             "showMenuBarItem": showMenuBarItem,
             "lockPinnedTabs": lockPinnedTabs,
+            "lockTabGroups": lockTabGroups,
         ]
     }
 }

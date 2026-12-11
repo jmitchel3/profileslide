@@ -9,18 +9,20 @@ func arrowShortcutsEnabled() -> Bool { true }
 func quickSwitcherEnabled() -> Bool { true }
 func globalQuickSwitcherEnabled() -> Bool { true }
 var pinnedTabsLocked = true
+var tabGroupsLocked = true
 func lockPinnedTabsEnabled() -> Bool { pinnedTabsLocked }
-var activeTabIsPinned = false
-var pinnedCloseCalls: [Bool] = []
-func handlePinnedTabCloseShortcut(isRepeat: Bool) -> Bool {
-    pinnedCloseCalls.append(isRepeat)
-    return activeTabIsPinned
+func lockTabGroupsEnabled() -> Bool { tabGroupsLocked }
+var activeTabIsLocked = false
+var lockedCloseCalls: [Bool] = []
+func handleLockedTabCloseShortcut(isRepeat: Bool) -> Bool {
+    lockedCloseCalls.append(isRepeat)
+    return activeTabIsLocked
 }
-var middleClickHitsPinned = false
-var pinnedMiddleClickPoints: [CGPoint] = []
-func handlePinnedTabMiddleClick(at point: CGPoint) -> Bool {
-    pinnedMiddleClickPoints.append(point)
-    return middleClickHitsPinned
+var middleClickHitsLocked = false
+var lockedMiddleClickPoints: [CGPoint] = []
+func handleLockedTabMiddleClick(at point: CGPoint) -> Bool {
+    lockedMiddleClickPoints.append(point)
+    return middleClickHitsLocked
 }
 func orderedProfiles() -> [String] { ["Work", "Home"] }
 
@@ -114,49 +116,57 @@ chromeActive = true
 precondition(handleKey(key(124, .maskControl)) == nil)
 precondition(handleKey(key(123, .maskControl)) == nil)
 
-// Pinned tab protection on ⌘W and middle-click.
-activeTabIsPinned = true
+// Locked tab protection (pinned tabs & tab groups) on ⌘W and middle-click.
+activeTabIsLocked = true
 pinnedTabsLocked = true
-pinnedCloseCalls = []
+tabGroupsLocked = true
+lockedCloseCalls = []
 prompt.isVisible = true
 precondition(handleKey(key(13, .maskCommand)) == nil && !prompt.isVisible)
-precondition(pinnedCloseCalls == [false])
+precondition(lockedCloseCalls == [false])
 // ⇧⌘W and ⌥⌘W pass through untouched.
 let closeWin = key(13, [.maskCommand, .maskShift])
 precondition(handleKey(closeWin) === closeWin)
 let optClose = key(13, [.maskCommand, .maskAlternate])
 precondition(handleKey(optClose) === optClose)
-precondition(pinnedCloseCalls == [false])
+precondition(lockedCloseCalls == [false])
 // Autorepeat ⌘W reports isRepeat = true and stays swallowed.
 let repeatW = key(13, .maskCommand)
 repeatW.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
-precondition(handleKey(repeatW) == nil && pinnedCloseCalls == [false, true])
-// When active tab is not pinned, ⌘W passes through to Chrome.
-activeTabIsPinned = false
+precondition(handleKey(repeatW) == nil && lockedCloseCalls == [false, true])
+// When active tab is not locked, ⌘W passes through to Chrome.
+activeTabIsLocked = false
 let normalW = key(13, .maskCommand)
-precondition(handleKey(normalW) === normalW && pinnedCloseCalls == [false, true, false])
-// When preference is off, ⌘W passes through without invoking pinned handler.
-activeTabIsPinned = true
+precondition(handleKey(normalW) === normalW && lockedCloseCalls == [false, true, false])
+// When only tabGroupsLocked is true (pinnedTabsLocked is false), ⌘W still routes to locked handler.
+activeTabIsLocked = true
 pinnedTabsLocked = false
+tabGroupsLocked = true
+precondition(handleKey(key(13, .maskCommand)) == nil && lockedCloseCalls == [false, true, false, false])
+// When both preferences are off, ⌘W passes through without invoking locked handler.
+tabGroupsLocked = false
 let unlockedW = key(13, .maskCommand)
-precondition(handleKey(unlockedW) === unlockedW && pinnedCloseCalls == [false, true, false])
-// Middle-click on pinned tab is swallowed; left/right clicks and non-pinned middle-clicks pass through.
-pinnedTabsLocked = true
-middleClickHitsPinned = true
-pinnedMiddleClickPoints = []
-let midPinned = CGEvent(mouseEventSource: nil, mouseType: .otherMouseDown, mouseCursorPosition: CGPoint(x: 42, y: 100), mouseButton: .center)!
-precondition(handleMouseDown(midPinned) == nil && pinnedMiddleClickPoints == [CGPoint(x: 42, y: 100)])
-let leftClick = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: CGPoint(x: 42, y: 100), mouseButton: .left)!
-precondition(handleMouseDown(leftClick) === leftClick && pinnedMiddleClickPoints.count == 1)
-middleClickHitsPinned = false
-let midUnpinned = CGEvent(mouseEventSource: nil, mouseType: .otherMouseDown, mouseCursorPosition: CGPoint(x: 42, y: 200), mouseButton: .center)!
-precondition(handleMouseDown(midUnpinned) === midUnpinned && pinnedMiddleClickPoints.count == 2)
+precondition(handleKey(unlockedW) === unlockedW && lockedCloseCalls == [false, true, false, false])
+// Middle-click on locked tab is swallowed; left/right clicks and non-locked middle-clicks pass through.
 pinnedTabsLocked = false
-middleClickHitsPinned = true
-precondition(handleMouseDown(midPinned) === midPinned && pinnedMiddleClickPoints.count == 2)
+tabGroupsLocked = true
+middleClickHitsLocked = true
+lockedMiddleClickPoints = []
+let midLocked = CGEvent(mouseEventSource: nil, mouseType: .otherMouseDown, mouseCursorPosition: CGPoint(x: 42, y: 100), mouseButton: .center)!
+precondition(handleMouseDown(midLocked) == nil && lockedMiddleClickPoints == [CGPoint(x: 42, y: 100)])
+let leftClick = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: CGPoint(x: 42, y: 100), mouseButton: .left)!
+precondition(handleMouseDown(leftClick) === leftClick && lockedMiddleClickPoints.count == 1)
+middleClickHitsLocked = false
+let midUnlocked = CGEvent(mouseEventSource: nil, mouseType: .otherMouseDown, mouseCursorPosition: CGPoint(x: 42, y: 200), mouseButton: .center)!
+precondition(handleMouseDown(midUnlocked) === midUnlocked && lockedMiddleClickPoints.count == 2)
+pinnedTabsLocked = false
+tabGroupsLocked = false
+middleClickHitsLocked = true
+precondition(handleMouseDown(midLocked) === midLocked && lockedMiddleClickPoints.count == 2)
 pinnedTabsLocked = true
-activeTabIsPinned = false
-middleClickHitsPinned = false
+tabGroupsLocked = true
+activeTabIsLocked = false
+middleClickHitsLocked = false
 
 // Input arriving before a deferred selection gets to display the prompt.
 precondition(handleKey(shortcut) == nil)

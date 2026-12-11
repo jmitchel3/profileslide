@@ -146,6 +146,7 @@ func arrowShortcutsEnabled() -> Bool { preferences().arrowShortcuts }
 func quickSwitcherEnabled() -> Bool { preferences().quickSwitcherEnabled }
 func globalQuickSwitcherEnabled() -> Bool { preferences().globalQuickSwitcherEnabled }
 func lockPinnedTabsEnabled() -> Bool { preferences().lockPinnedTabs }
+func lockTabGroupsEnabled() -> Bool { preferences().lockTabGroups }
 
 func configEntries() -> [ConfigEntry] {
     let mtime = (try? FileManager.default.attributesOfItem(atPath: configURL.path))?[.modificationDate] as? Date

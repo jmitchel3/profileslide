@@ -135,16 +135,18 @@ print("Gesture sensitivity & progress checks passed")
 
 // Preferences round-trip and ClosedProfileAction confirmClosed toggle.
 var prefs = AppPreferences()
-precondition(prefs.syncWindowFrame && prefs.showSwitchHUD && prefs.hapticFeedback && prefs.confirmClosedProfiles && prefs.lockPinnedTabs)
+precondition(prefs.syncWindowFrame && prefs.showSwitchHUD && prefs.hapticFeedback && prefs.confirmClosedProfiles && prefs.lockPinnedTabs && prefs.lockTabGroups)
 precondition(!prefs.showMenuBarItem)
 precondition(!AppPreferences(json: [:]).showMenuBarItem)
 precondition(AppPreferences(json: [:]).lockPinnedTabs)
+precondition(AppPreferences(json: [:]).lockTabGroups)
 prefs.syncWindowFrame = false
 prefs.swipeSensitivity = .firm
 prefs.reverseSwipe = true
 prefs.confirmClosedProfiles = false
 prefs.showMenuBarItem = true
 prefs.lockPinnedTabs = false
+prefs.lockTabGroups = false
 let decodedPrefs = AppPreferences(json: prefs.jsonFields)
 precondition(decodedPrefs == prefs)
 precondition(ClosedProfileAction(selecting: grace.dir, at: 1, pending: nil, shortcutsEnabled: true, confirmClosed: false) == .open)
@@ -291,4 +293,51 @@ precondition(!shouldInspectTabStripForMiddleClick(point: CGPoint(x: 300, y: 300)
 precondition(isMiddleClickOnPinnedTab(at: CGPoint(x: 150, y: 105), tabs: mixedTabs))
 precondition(!isMiddleClickOnPinnedTab(at: CGPoint(x: 50, y: 150), tabs: mixedTabs))
 precondition(!isMiddleClickOnPinnedTab(at: CGPoint(x: 500, y: 500), tabs: mixedTabs))
-print("Pinned tab protection checks passed")
+
+// Tab group title detection (horizontal / non-split fallback).
+precondition(isGroupedTabTitle("Linodes | Akamai Cloud Manager - Part of group Infra"))
+precondition(isGroupedTabTitle("Linodes - Part of group Infra - Inactive tab - 52 MB freed up"))
+precondition(isGroupedTabTitle("Docs - Part of unnamed group"))
+precondition(isGroupedTabTitle("Docs - Part of unnamed group - Audio playing"))
+precondition(!isGroupedTabTitle("Docs - My group notes"))
+
+// Arc-style ⌘W and middle-click protection for Chrome Tab Groups.
+let groupedActive = TabItemDescriptor(index: 4, isPinned: false, isInGroup: true, isSelected: true,
+                                      title: "Linodes - Part of group Infra",
+                                      frame: CGRect(x: 22, y: 234, width: 206, height: 30))
+let groupedOther = TabItemDescriptor(index: 5, isPinned: false, isInGroup: true, isSelected: false,
+                                     title: "Paracord - Part of group Paracord",
+                                     frame: CGRect(x: 22, y: 164, width: 206, height: 30))
+let groupedCollapsed = TabItemDescriptor(index: 6, isPinned: false, isInGroup: true, isSelected: false,
+                                         title: "Hidden - Part of group Archive", frame: .zero)
+let groupMix = [inactivePinned, unpinnedSecond, unpinnedFirst, groupedActive, groupedOther]
+
+// Active grouped tab with lockGroups=true jumps to remembered unlocked tab, else first visual unlocked tab.
+precondition(pinnedTabCloseAction(tabs: groupMix, lockPinned: true, lockGroups: true,
+                                  lastActiveUnpinnedIndex: 2, lastActiveUnpinnedTitle: "Docs") == .switchToTab(index: 2))
+precondition(pinnedTabCloseAction(tabs: groupMix, lockPinned: true, lockGroups: true) == .switchToTab(index: 3))
+// With lockGroups=false, grouped tab closes normally (.passThrough).
+precondition(pinnedTabCloseAction(tabs: groupMix, lockPinned: true, lockGroups: false) == .passThrough)
+// With lockPinned=false and lockGroups=true, pinned tab closes normally while grouped tab stays protected.
+precondition(pinnedTabCloseAction(tabs: mixedTabs, lockPinned: false, lockGroups: true) == .passThrough)
+// Window with only locked tabs (pinned + grouped) cycles across visible locked tabs, skipping zero-frame collapsed tabs.
+let allLocked = [inactivePinned, groupedActive, groupedCollapsed]
+precondition(pinnedTabCloseAction(tabs: allLocked, lockPinned: true, lockGroups: true) == .switchToTab(index: 0))
+// Lone grouped tab stays locked.
+precondition(pinnedTabCloseAction(tabs: [groupedActive], lockPinned: true, lockGroups: true) == .stayLocked)
+
+// Middle-click blocks grouped tabs and group header pills when lockGroups=true.
+let groupHeader = CGRect(x: 12, y: 202, width: 216, height: 26)
+precondition(lockedTabMiddleClickKind(at: CGPoint(x: 80, y: 245), tabs: groupMix, groupHeaderFrames: [groupHeader],
+                                      lockPinned: true, lockGroups: true) == .tabGroup)
+precondition(lockedTabMiddleClickKind(at: CGPoint(x: 80, y: 210), tabs: groupMix, groupHeaderFrames: [groupHeader],
+                                      lockPinned: true, lockGroups: true) == .tabGroup)
+precondition(lockedTabMiddleClickKind(at: CGPoint(x: 80, y: 245), tabs: groupMix, groupHeaderFrames: [groupHeader],
+                                      lockPinned: true, lockGroups: false) == nil)
+precondition(lockedTabMiddleClickKind(at: CGPoint(x: 80, y: 210), tabs: groupMix, groupHeaderFrames: [groupHeader],
+                                      lockPinned: true, lockGroups: false) == nil)
+precondition(lockedTabMiddleClickKind(at: CGPoint(x: 150, y: 105), tabs: groupMix, groupHeaderFrames: [groupHeader],
+                                      lockPinned: true, lockGroups: true) == .pinned)
+precondition(lockedTabMiddleClickKind(at: CGPoint(x: 50, y: 150), tabs: groupMix, groupHeaderFrames: [groupHeader],
+                                      lockPinned: true, lockGroups: true) == nil)
+print("Pinned tab and tab group protection checks passed")

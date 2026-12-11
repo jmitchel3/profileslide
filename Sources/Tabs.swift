@@ -174,7 +174,7 @@ func moveCurrentTab(to target: Profile) {
     guard let chrome = chromeApp() else { return }
     let app = chromeAX(chrome)
     let sourceWindowFrame = element(app, kAXFocusedWindowAttribute).flatMap(frame)
-    let keepPinnedSource = lockPinnedTabsEnabled() && isFocusedTabPinned()
+    let lockedSourceKind = focusedLockedTabKind()
 
     let script = """
     tell application id "com.google.Chrome"
@@ -230,7 +230,8 @@ func moveCurrentTab(to target: Profile) {
                 pendingOpen.clear(ifDir: target.dir)
             }) else { return }
 
-            if !keepPinnedSource {
+            let keepLockedSource = lockedSourceKind != nil
+            if !keepLockedSource {
                 // Close the exact source tab in the source window by window ID and matching active URL.
                 let closeScript = """
                 tell application id "com.google.Chrome"
@@ -254,16 +255,17 @@ func moveCurrentTab(to target: Profile) {
             }
 
             performSwitchHaptic()
-            log("\(keepPinnedSource ? "copied pinned" : "moved") tab \(displayHost(url)) -> \(target.name)")
+            let lockedLabel = lockedSourceKind == .tabGroup ? "group tab" : "pinned tab"
+            log("\(keepLockedSource ? "copied \(lockedLabel)" : "moved tab") \(displayHost(url)) -> \(target.name)")
             let visible = orderedProfiles()
             var openDirs = openProfileDirs()
             openDirs.insert(target.dir)
-            let subtitle = keepPinnedSource
-                ? "Opened \(displayHost(url)) · pinned tab kept"
+            let subtitle = keepLockedSource
+                ? "Opened \(displayHost(url)) · \(lockedLabel) kept"
                 : "Moved \(displayHost(url))"
             SwitchHUD.shared.show(profile: target, profiles: visible, openDirs: openDirs,
                                   subtitle: subtitle, over: sourceWindowFrame)
-            overlay?.flash(name: "\(keepPinnedSource ? "Copied" : "Moved") to \(target.name)")
+            overlay?.flash(name: "\(keepLockedSource ? "Copied" : "Moved") to \(target.name)")
         }
     }
 }
