@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.16 (2026-12-11)
+
+- Lock Chrome tab groups so ⌘W switches tabs instead of closing them
+
 ## 0.0.15 (2026-12-10)
 
 - Lock pinned tabs so ⌘W switches to another tab instead of closing them
