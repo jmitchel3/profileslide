@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.19 (2026-12-14)
+
+- Verify Chrome sessions and destination tabs before closing originals
+
 ## 0.0.18 (2026-12-14)
 
 - Test on macOS Intel and verify the Apple silicon app in CI
