@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.17 (2026-12-14)
+
+- Run regression tests and verify the signed macOS build in CI
+
 ## 0.0.16 (2026-12-11)
 
 - Lock Chrome tab groups so ⌘W switches tabs instead of closing them
