@@ -1,0 +1,326 @@
+import Cocoa
+
+private var emojiImages: [String: NSImage] = [:]
+private let emojiCIContext = CIContext(options: [.useSoftwareRenderer: false])
+
+/// Renders an emoji at crisp 2x Retina resolution, optionally desaturated (for closed profiles).
+func emojiImage(_ e: String, size: CGFloat, gray: Bool) -> NSImage {
+    let key = "\(e)|\(size)|\(gray)"
+    if let img = emojiImages[key] { return img }
+    let s = NSAttributedString(string: e, attributes: [.font: NSFont.systemFont(ofSize: size)])
+    let rawSize = s.size()
+    let sz = NSSize(width: ceil(rawSize.width) + 2, height: ceil(rawSize.height) + 2)
+    let scale: CGFloat = 2
+    let pxW = max(1, Int(ceil(sz.width * scale)))
+    let pxH = max(1, Int(ceil(sz.height * scale)))
+
+    guard let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: pxW, pixelsHigh: pxH,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+    ) else {
+        let fallback = NSImage(size: sz, flipped: false) { r in s.draw(in: r); return true }
+        emojiImages[key] = fallback
+        return fallback
+    }
+    rep.size = sz
+    NSGraphicsContext.saveGraphicsState()
+    if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+        NSGraphicsContext.current = ctx
+        ctx.imageInterpolation = .high
+        s.draw(at: NSPoint(x: (sz.width - rawSize.width) / 2, y: (sz.height - rawSize.height) / 2))
+    }
+    NSGraphicsContext.restoreGraphicsState()
+
+    var img = NSImage(size: sz)
+    img.addRepresentation(rep)
+
+    if gray, let ci = CIImage(bitmapImageRep: rep),
+       let f = CIFilter(name: "CIColorControls") {
+        f.setValue(ci, forKey: kCIInputImageKey)
+        f.setValue(0, forKey: kCIInputSaturationKey)
+        if let out = f.outputImage, let cg = emojiCIContext.createCGImage(out, from: ci.extent) {
+            img = NSImage(cgImage: cg, size: sz)
+        }
+    }
+    emojiImages[key] = img
+    return img
+}
+
+private final class DotsCanvasView: NSView {
+    var onDraw: ((NSRect) -> Void)?
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) { onDraw?(dirtyRect) }
+}
+
+final class DotsView: NSView {
+    private struct Dot: Equatable {
+        let color: NSColor?
+        let emoji: String
+        let isOpen: Bool
+        let active: Bool
+    }
+    private var profiles: [Profile] = []
+    private var dots: [Dot] = []
+    private var hoveredIndex: Int? { didSet { if hoveredIndex != oldValue { canvas.needsDisplay = true } } }
+    private var trackingArea: NSTrackingArea?
+    private let pillBackdrop = NSVisualEffectView()
+    private let canvas = DotsCanvasView()
+    var swipeProgress: Double = 0 {
+        didSet {
+            if abs(swipeProgress - oldValue) > 0.01 {
+                updateBackdropFrame()
+                canvas.needsDisplay = true
+            }
+        }
+    }
+    var label: String? { didSet { if label != oldValue { canvas.needsDisplay = true } } }
+
+    let dot: CGFloat = 7, activeDot: CGFloat = 9, maxSpacing: CGFloat = 24
+    let pillBottom: CGFloat = 2
+    let pillHeight: CGFloat = 30
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        pillBackdrop.material = .popover
+        pillBackdrop.blendingMode = .behindWindow
+        pillBackdrop.state = .active
+        pillBackdrop.wantsLayer = true
+        pillBackdrop.layer?.cornerRadius = pillHeight / 2
+        pillBackdrop.layer?.masksToBounds = true
+        pillBackdrop.layer?.borderWidth = 0.5
+        pillBackdrop.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+        addSubview(pillBackdrop)
+
+        canvas.autoresizingMask = [.width, .height]
+        canvas.frame = bounds
+        canvas.onDraw = { [weak self] rect in self?.drawDots(rect) }
+        addSubview(canvas)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override func layout() {
+        super.layout()
+        canvas.frame = bounds
+        updateBackdropFrame()
+    }
+
+    func update(_ profiles: [Profile], windows: WindowProfiles) {
+        self.profiles = profiles // click targets track configuration even when the dots look identical
+        let next = profiles.map {
+            Dot(color: $0.color, emoji: $0.settings.emoji,
+                isOpen: windows.openDirs.contains($0.dir), active: windows.focusedDir == $0.dir)
+        }
+        if let h = hoveredIndex, !profiles.indices.contains(h) { hoveredIndex = nil }
+        updateBackdropFrame()
+        if dots != next { dots = next; canvas.needsDisplay = true }
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let ta = trackingArea { removeTrackingArea(ta) }
+        let ta = NSTrackingArea(rect: bounds,
+                                options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+                                owner: self, userInfo: nil)
+        addTrackingArea(ta)
+        trackingArea = ta
+    }
+
+    private var effectiveSpacing: CGFloat {
+        guard !profiles.isEmpty else { return maxSpacing }
+        return min(maxSpacing, max(16, (bounds.width - 20) / CGFloat(profiles.count)))
+    }
+
+    private func pillRect() -> CGRect {
+        let sp = effectiveSpacing
+        let contentWidth = CGFloat(profiles.count) * sp
+        let width = min(bounds.width - 4, contentWidth + 14)
+        let swipeOffset = CGFloat(swipeProgress) * 8
+        let x = max(2, min(bounds.width - width - 2, (bounds.width - width) / 2 + swipeOffset))
+        return CGRect(x: x, y: pillBottom, width: max(0, width), height: pillHeight)
+    }
+
+    private func updateBackdropFrame() {
+        pillBackdrop.isHidden = profiles.isEmpty
+        if !profiles.isEmpty {
+            pillBackdrop.frame = pillRect()
+            pillBackdrop.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.32).cgColor
+        }
+    }
+
+    private func dotCenters() -> [CGPoint] {
+        let sp = effectiveSpacing
+        let total = CGFloat(profiles.count) * sp
+        let pr = pillRect()
+        let x0 = pr.midX - total / 2 + sp / 2
+        let cy = pillBottom + pillHeight / 2
+        return profiles.indices.map { CGPoint(x: x0 + CGFloat($0) * sp, y: cy) }
+    }
+
+    private func dotIndex(at point: CGPoint) -> Int? {
+        let half = effectiveSpacing / 2
+        return dotCenters().firstIndex(where: {
+            abs($0.x - point.x) < half && point.y >= pillBottom && point.y <= pillBottom + pillHeight
+        })
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        hoveredIndex = dotIndex(at: p)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hoveredIndex = nil
+    }
+
+    private var displayedLabel: String? {
+        if let h = hoveredIndex, profiles.indices.contains(h), dots.indices.contains(h) {
+            let p = profiles[h]
+            let isOpen = dots[h].isOpen || dots[h].active
+            if NSEvent.modifierFlags.contains(.option), !dots[h].active {
+                return "Move tab → \(p.name)"
+            }
+            var parts = [p.name]
+            if preferences().controlNumberShortcuts && h < 9 {
+                parts.append("⌃\(h + 1)")
+            }
+            if !isOpen { parts.append("closed") }
+            return parts.joined(separator: " · ")
+        }
+        return label
+    }
+
+    private func drawDots(_ dirtyRect: NSRect) {
+        let centers = dotCenters()
+        for (i, c) in centers.enumerated() where i < dots.count {
+            let active = dots[i].active, isOpen = dots[i].isOpen
+            let hovered = hoveredIndex == i
+            let tintColor = dots[i].color ?? NSColor.controlAccentColor
+
+            if active {
+                let halo = CGRect(x: c.x - 12, y: c.y - 12, width: 24, height: 24)
+                let bg = NSBezierPath(ovalIn: halo)
+                tintColor.withAlphaComponent(0.18).setFill()
+                bg.fill()
+                tintColor.withAlphaComponent(0.32).setStroke()
+                bg.lineWidth = 0.75
+                bg.stroke()
+            } else if hovered {
+                let halo = CGRect(x: c.x - 11, y: c.y - 11, width: 22, height: 22)
+                let bg = NSBezierPath(ovalIn: halo)
+                NSColor.labelColor.withAlphaComponent(0.09).setFill()
+                bg.fill()
+            }
+
+            if !dots[i].emoji.isEmpty {
+                let size: CGFloat = active ? 14.5 : (hovered ? 13.5 : 12.5)
+                let img = emojiImage(dots[i].emoji, size: size, gray: !isOpen && !active && !hovered)
+                let sz = img.size
+                let alpha: CGFloat = active ? 1 : (hovered ? 0.95 : (isOpen ? 0.68 : 0.45))
+                img.draw(in: CGRect(x: round(c.x - sz.width / 2), y: round(c.y - sz.height / 2),
+                                    width: sz.width, height: sz.height),
+                         from: .zero, operation: .sourceOver, fraction: alpha)
+                continue
+            }
+            let d = active ? activeDot : (hovered ? dot + 1.5 : dot)
+            let color = dots[i].color ?? NSColor.labelColor
+            let path = NSBezierPath(ovalIn: CGRect(x: c.x - d / 2, y: c.y - d / 2, width: d, height: d))
+            if isOpen || active {
+                (active ? color : color.withAlphaComponent(hovered ? 0.85 : 0.45)).setFill(); path.fill()
+            } else {
+                (hovered ? color.withAlphaComponent(0.85) : NSColor.systemGray.withAlphaComponent(0.6)).setStroke()
+                path.lineWidth = hovered ? 1.4 : 1
+                path.stroke()
+            }
+        }
+        if let text = displayedLabel, !text.isEmpty {
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+                .foregroundColor: NSColor.labelColor.withAlphaComponent(0.9),
+            ]
+            let s = NSAttributedString(string: text, attributes: attrs)
+            let sz = s.size()
+            let padX: CGFloat = 8, padY: CGFloat = 2.5
+            let pillW = min(bounds.width - 4, sz.width + padX * 2)
+            let pillH = sz.height + padY * 2
+            let tipRect = CGRect(x: (bounds.width - pillW) / 2, y: pillBottom + pillHeight + 4, width: pillW, height: pillH)
+            let bg = NSBezierPath(roundedRect: tipRect, xRadius: pillH / 2, yRadius: pillH / 2)
+            NSColor.windowBackgroundColor.withAlphaComponent(0.92).setFill()
+            bg.fill()
+            NSColor.separatorColor.withAlphaComponent(0.35).setStroke()
+            bg.lineWidth = 0.5
+            bg.stroke()
+            let textRect = CGRect(x: tipRect.minX + padX, y: tipRect.minY + padY,
+                                  width: tipRect.width - padX * 2, height: sz.height)
+            s.draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        let menu = NSMenu()
+        if let i = dotIndex(at: p), profiles.indices.contains(i), dots.indices.contains(i) {
+            let target = profiles[i]
+            let dotState = dots[i]
+            let switchItem = menu.addItem(
+                withTitle: dotState.isOpen ? "Switch to \(target.name)" : "Open \(target.name)",
+                action: #selector(contextSwitchProfile(_:)), keyEquivalent: "")
+            switchItem.target = self; switchItem.representedObject = target.dir
+
+            if !dotState.active {
+                let moveItem = menu.addItem(
+                    withTitle: "Move Current Tab to \(target.name)",
+                    action: #selector(contextMoveTab(_:)), keyEquivalent: "")
+                moveItem.target = self; moveItem.representedObject = target.dir
+            }
+            if dotState.isOpen {
+                let sleepItem = menu.addItem(
+                    withTitle: "Sleep \(target.name) (Save & Close)",
+                    action: #selector(contextSleepProfile(_:)), keyEquivalent: "")
+                sleepItem.target = self; sleepItem.representedObject = target.dir
+            }
+            menu.addItem(.separator())
+        }
+        menu.addItem(withTitle: "Quick Switcher…", action: #selector(openQuickSwitcher), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit \(appDisplayName)", action: #selector(quit), keyEquivalent: "").target = self
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
+    @objc func contextSwitchProfile(_ sender: NSMenuItem) {
+        guard let dir = sender.representedObject as? String,
+              let p = profiles.first(where: { $0.dir == dir }) else { return }
+        activateProfile(p)
+    }
+
+    @objc func contextMoveTab(_ sender: NSMenuItem) {
+        guard let dir = sender.representedObject as? String,
+              let p = profiles.first(where: { $0.dir == dir }) else { return }
+        moveCurrentTab(to: p)
+    }
+
+    @objc func contextSleepProfile(_ sender: NSMenuItem) {
+        guard let dir = sender.representedObject as? String,
+              let p = profiles.first(where: { $0.dir == dir }) else { return }
+        sleepProfile(p)
+    }
+
+    @objc func openQuickSwitcher() { QuickSwitcher.shared.show(global: false) }
+    @objc func openSettings() { showSettings() }
+    @objc func quit() { quitCompletely() }
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        guard let i = dotIndex(at: p), profiles.indices.contains(i) else { return }
+        if event.modifierFlags.contains(.option), dots.indices.contains(i), !dots[i].active {
+            moveCurrentTab(to: profiles[i])
+        } else {
+            activateProfile(profiles[i])
+        }
+    }
+}

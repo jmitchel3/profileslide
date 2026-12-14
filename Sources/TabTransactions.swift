@@ -1,6 +1,6 @@
 import Foundation
 
-enum TabError: Error, Equatable {
+nonisolated enum TabError: Error, Equatable {
     case permission, unavailable, incomplete, changed, noPages, saveFailed, pendingRestore
     case notClosed, unconfirmed, checkOriginal, readFailed
 
@@ -21,14 +21,14 @@ enum TabError: Error, Equatable {
     }
 }
 
-struct ChromeTab: Equatable, Sendable {
+nonisolated struct ChromeTab: Equatable, Sendable {
     let id: String
     let url: String
 
     var isNewTab: Bool { url == "chrome://newtab/" || url == "chrome://newtab" }
 }
 
-struct AXWindowDescriptor: Equatable, Sendable {
+nonisolated struct AXWindowDescriptor: Equatable, Sendable {
     let dir: String?
     let frame: CGRect
     let title: String
@@ -42,14 +42,14 @@ struct AXWindowDescriptor: Equatable, Sendable {
     }
 }
 
-struct ScriptWindowDescriptor: Equatable, Sendable {
+nonisolated struct ScriptWindowDescriptor: Equatable, Sendable {
     let id: String
     let frame: CGRect
     let activeTitle: String
     let activeTabID: String
 }
 
-protocol TabBrowser {
+nonisolated protocol TabBrowser {
     func windows() throws -> [ScriptWindowDescriptor]
     func tabs(in windowID: String) throws -> [ChromeTab]
     func closeWindow(id: String) throws
@@ -58,7 +58,7 @@ protocol TabBrowser {
 
 // No z-order fallback. Both directions must be unique, including against other
 // profiles. A partial capture must never be treated as the whole profile.
-struct WindowMap {
+nonisolated struct WindowMap {
     let ax: [AXWindowDescriptor]
     let windows: [ScriptWindowDescriptor]
 
@@ -79,7 +79,7 @@ struct WindowMap {
     }
 }
 
-struct WindowCapture: Equatable, Sendable {
+nonisolated struct WindowCapture: Equatable, Sendable {
     let window: ScriptWindowDescriptor
     let tabs: [ChromeTab]
 
@@ -93,7 +93,7 @@ struct WindowCapture: Equatable, Sendable {
     }
 }
 
-struct ProfileCapture: Sendable {
+nonisolated struct ProfileCapture: Sendable {
     let dir: String
     let captures: [WindowCapture]
 
@@ -132,7 +132,7 @@ struct ProfileCapture: Sendable {
     }
 }
 
-struct MoveReceipt: Sendable {
+nonisolated struct MoveReceipt: Sendable {
     let windowID: String
     let tab: ChromeTab
     fileprivate init(windowID: String, tab: ChromeTab) {
@@ -141,7 +141,7 @@ struct MoveReceipt: Sendable {
     }
 }
 
-struct TabMove: Sendable {
+nonisolated struct TabMove: Sendable {
     let sourceWindowID: String
     let source: ChromeTab
     let originalWindows: Set<String>

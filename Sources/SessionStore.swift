@@ -1,9 +1,9 @@
 import Foundation
 
-let appSupportDir = FileManager.default.homeDirectoryForCurrentUser
+nonisolated let appSupportDir = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Application Support/ProfileSlide")
 
-struct SavedSession: Codable, Equatable, Sendable {
+nonisolated struct SavedSession: Codable, Equatable, Sendable {
     let urls: [String]
     let savedAt: Date
     // Older versions of sessions.json have no sleeping key.
@@ -36,7 +36,7 @@ struct SavedSession: Codable, Equatable, Sendable {
     }
 }
 
-struct SessionStore: Sendable {
+nonisolated struct SessionStore: Sendable {
     static let shared = SessionStore(url: appSupportDir.appendingPathComponent("sessions.json"))
     private static let writer = NSLock()
     let url: URL

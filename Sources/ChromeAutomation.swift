@@ -2,7 +2,7 @@ import Foundation
 
 // Chrome's scripting.sdef exposes IDs for both windows and tabs. Address the
 // chosen process directly. A bundle ID can also resolve to a test browser.
-struct ChromeEvents: TabBrowser {
+nonisolated struct ChromeEvents: TabBrowser {
     let pid: pid_t
     private typealias Descriptor = NSAppleEventDescriptor
 

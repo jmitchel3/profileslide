@@ -48,6 +48,7 @@ final class SettingsModel: ObservableObject {
             }
         }
     }
+    @Published var saveFailed = false
     private var loading = false
     private var unmatchedEntries: [ConfigEntry] = []
 
@@ -57,7 +58,7 @@ final class SettingsModel: ObservableObject {
         loading = true
         defer { loading = false }
         let all = orderedProfiles(includeHidden: true)
-        unmatchedEntries = configEntries().filter { $0.profile(in: all) == nil }
+        unmatchedEntries = catalog.configEntries().filter { $0.profile(in: all) == nil }
         rows = all.map { p in
             let e = p.settings
             return Row(id: p.dir, name: p.name, email: p.email, color: p.color,
@@ -73,16 +74,14 @@ final class SettingsModel: ObservableObject {
     func save() {
         let list = rows.map { row in
             let pages = row.pages.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != "https://" }
-            return ConfigEntry(dir: row.id, emoji: row.emoji, hidden: row.hidden, opens: row.opens, pages: pages).json
-        } + unmatchedEntries.map(\.json)
-        var config = prefs.jsonFields
-        config["profiles"] = list
-        guard let data = try? JSONSerialization.data(withJSONObject: config,
-                                                     options: [.prettyPrinted, .sortedKeys]) else { return }
-        try? FileManager.default.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: configURL, options: .atomic)
-        // Force immediate reload of cached config on next read.
-        cachedConfigMTime = nil
+            return ConfigEntry(dir: row.id, emoji: row.emoji, hidden: row.hidden, opens: row.opens, pages: pages)
+        } + unmatchedEntries
+        do {
+            try catalog.save(preferences: prefs, entries: list)
+            saveFailed = false
+        } catch {
+            saveFailed = true
+        }
     }
 }
 
@@ -270,6 +269,13 @@ struct SettingsView: View {
             }
 
             Section {
+                if model.saveFailed {
+                    HStack {
+                        Label("Couldn’t save settings.", systemImage: "exclamationmark.triangle")
+                        Spacer()
+                        Button("Retry") { model.save() }
+                    }
+                }
                 let numbers = model.prefs.controlNumberShortcuts ? model.shortcutNumbers : [:]
                 ForEach($model.rows) { $row in
                     ProfileRow(row: $row, shortcut: numbers[row.id], onDetails: { editing = row.id })
@@ -350,7 +356,7 @@ struct SettingsView: View {
 
             Section {
                 HStack {
-                    Button("Show Config in Finder") { NSWorkspace.shared.activateFileViewerSelecting([configURL]) }
+                    Button("Show Config in Finder") { NSWorkspace.shared.activateFileViewerSelecting([catalog.configURL]) }
                     Button("Show Logs in Finder") { NSWorkspace.shared.activateFileViewerSelecting([logURL]) }
                     Spacer()
                     Button("Quit Completely") { quitCompletely() }
@@ -718,8 +724,8 @@ private struct TopSitePicker: View {
         }
         .frame(width: 310).padding()
         .task(id: dir) {
-            let id = dir
-            sites = await Task.detached { topSites(id) }.value
+            let folder = catalog.localStateURL.deletingLastPathComponent().appendingPathComponent(dir)
+            sites = await Task.detached { topSites(in: folder) }.value
         }
     }
 }

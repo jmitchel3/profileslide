@@ -184,3 +184,22 @@ grouped = false
 precondition(!handleLockedTabMiddleClick(at: CGPoint(x: 70, y: 165)))
 DispatchQueue.main.drain()
 print("Non-split tab, group header and page click checks passed")
+
+// Chrome 159 can size the tab group to a short list and put an empty group
+// over the column. Never traverse a web page looking for a substitute.
+let shortStrip = AXUIElement("AXTabGroup")
+shortStrip.rect = CGRect(x: 0, y: 70, width: 220, height: 100)
+let column = AXUIElement("AXGroup", [shortStrip, AXUIElement("AXButton")])
+column.rect = CGRect(x: 0, y: 0, width: 220, height: 900)
+let cover = AXUIElement("AXGroup")
+cover.rect = column.rect
+let outer = AXUIElement("AXGroup", [cover, column])
+outer.rect = column.rect
+let host = AXUIElement("AXWindow", [outer])
+host.rect = CGRect(x: 0, y: 0, width: 1200, height: 900)
+precondition(findTabStrip(in: host) === column)
+precondition(containsTabStrip(outer, at: CGPoint(x: 100, y: 500), windowFrame: host.rect))
+precondition(!containsTabStrip(outer, at: CGPoint(x: 400, y: 500), windowFrame: host.rect))
+host.kids = [AXUIElement("AXWebArea", [column])]
+precondition(findTabStrip(in: host) == nil)
+print("Short Chrome sidebar, overlapping sibling and web content checks passed")

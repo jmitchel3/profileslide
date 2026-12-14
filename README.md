@@ -67,7 +67,7 @@ ProfileSlide stores its data locally and makes no network requests of its own. O
 
 - macOS 26 or later
 - Google Chrome (the setup guide shows how to turn on vertical tabs)
-- Xcode command line tools (`xcode-select --install`) to build
+- Xcode 26 or later, or its command line tools, with Swift 6.2 or later to build
 
 ## Build and run
 
@@ -116,6 +116,12 @@ Logs: `~/Library/Logs/ProfileSlide/poc.log`.
 - Chrome suffixes window titles with the profile name when more than one profile exists. That maps windows to profiles listed in Chrome's `Local State` file.
 - Profile colors come from each profile's theme in its `Preferences` file.
 - The dots are a borderless, non-activating panel positioned over the bottom of the sidebar.
+
+## Testing
+
+`Tests/run.sh` compiles the regression suites with the same Swift 6 concurrency settings as the app. They replay gestures and keyboard input locally, use simulated Chrome windows and Accessibility trees, and create disposable session files and SQLite databases. The tests do not send input to the desktop or open Chrome.
+
+The macOS checks workflow runs these tests and cross-compiles the Apple silicon app on a macOS 26 Intel runner. It verifies the architecture, deployment target, signature and bundle versions. By default, local builds target the current Mac.
 
 ## Versioning
 

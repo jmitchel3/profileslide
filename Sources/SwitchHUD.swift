@@ -63,7 +63,9 @@ final class SwitchHUD {
                 ctx.duration = 0.22
                 self.panel.animator().alphaValue = 0
             }, completionHandler: { [weak self] in
-                if self?.panel.alphaValue == 0 { self?.panel.orderOut(nil) }
+                DispatchQueue.main.async {
+                    if self?.panel.alphaValue == 0 { self?.panel.orderOut(nil) }
+                }
             })
         }
         hideWork = work

@@ -1,5 +1,7 @@
 import SwiftUI
-import ApplicationServices
+// The SDK declares the read-only accessibility prompt key as a mutable C
+// global. It is only read on the main actor when the user requests access.
+@preconcurrency import ApplicationServices
 
 enum SetupStep: Int {
     case tabs, accessibility, practice, finished
@@ -135,7 +137,7 @@ final class SetupGuide: NSObject, ObservableObject, NSWindowDelegate {
         guard step == .practice, window != nil else { return }
         refreshPractice()
         practiceTimer = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: true) { [weak self] _ in
-            self?.refreshPractice()
+            MainActor.assumeIsolated { self?.refreshPractice() }
         }
     }
 

@@ -10,7 +10,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/module-cache
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 ARCH="${PROFILESLIDE_ARCH:-$(uname -m)}"
-swiftc -O -module-cache-path build/module-cache -target "${ARCH}-apple-macosx${MACOS_MIN_VERSION}" Sources/*.swift -o "$APP/Contents/MacOS/ProfileSlide"
+swiftc -swift-version 6 -strict-concurrency=complete -default-isolation MainActor \
+  -O -module-cache-path build/module-cache -target "${ARCH}-apple-macosx${MACOS_MIN_VERSION}" Sources/*.swift -o "$APP/Contents/MacOS/ProfileSlide"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -3,15 +3,15 @@ import SQLite3
 
 // MARK: Top sites
 
-struct Site: Hashable { let url: String; let title: String }
+nonisolated struct Site: Hashable, Sendable { let url: String; let title: String }
 
 /// The profile's most visited sites: Chrome's Top Sites list, then History by visit count.
-func topSites(_ dir: String, limit: Int = 16) -> [Site] {
-    let base = localStateURL.deletingLastPathComponent().appendingPathComponent(dir)
+nonisolated func topSites(in base: URL, limit: Int = 16) -> [Site] {
+    guard limit > 0 else { return [] }
     var out: [Site] = []
     func query(_ file: String, _ sql: String) {
         var db: OpaquePointer?
-        let uri = "file:\(base.appendingPathComponent(file).path)?immutable=1"
+        let uri = base.appendingPathComponent(file).absoluteString + "?immutable=1"
         guard sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else { sqlite3_close(db); return }
         defer { sqlite3_close(db) }
         var stmt: OpaquePointer?
@@ -21,7 +21,8 @@ func topSites(_ dir: String, limit: Int = 16) -> [Site] {
             guard let u = sqlite3_column_text(stmt, 0) else { continue }
             let url = String(cString: u)
             let title = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? url
-            guard url.hasPrefix("http"), !out.contains(where: { $0.url == url }) else { continue }
+            guard url.hasPrefix("https://") || url.hasPrefix("http://"),
+                  !out.contains(where: { $0.url == url }) else { continue }
             out.append(Site(url: url, title: title.isEmpty ? url : title))
         }
     }
@@ -29,7 +30,7 @@ func topSites(_ dir: String, limit: Int = 16) -> [Site] {
     if out.count < limit {
         query("History", "SELECT url, title FROM urls WHERE hidden = 0 ORDER BY visit_count DESC LIMIT 40")
     }
-    return Array(out.prefix(limit))
+    return out
 }
 
 func displayHost(_ url: String) -> String {

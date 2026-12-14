@@ -109,24 +109,25 @@ func snapshotSessionsIfNeeded() {
 
 private var sessionTimer: Timer?
 
-func startSessionSnapshots() {
-    func sync() {
-        if chromeApp()?.isActive == true {
-            if sessionTimer == nil {
-                sessionTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
-                    snapshotSessionsIfNeeded()
-                }
+private func syncSessionTimer() {
+    if chromeApp()?.isActive == true {
+        if sessionTimer == nil {
+            sessionTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
+                MainActor.assumeIsolated { snapshotSessionsIfNeeded() }
             }
-        } else if sessionTimer != nil {
-            sessionTimer?.invalidate()
-            sessionTimer = nil
-            snapshotSessionsIfNeeded()
         }
+    } else if sessionTimer != nil {
+        sessionTimer?.invalidate()
+        sessionTimer = nil
+        snapshotSessionsIfNeeded()
     }
+}
+
+func startSessionSnapshots() {
     NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-    ) { _ in sync() }
-    sync()
+    ) { _ in MainActor.assumeIsolated { syncSessionTimer() } }
+    syncSessionTimer()
 }
 
 private func showTabResult(_ target: Profile, _ message: String, over rect: CGRect?, error: Bool = false) {
