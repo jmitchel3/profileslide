@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.18 (2026-12-14)
+
+- Test on macOS Intel and verify the Apple silicon app in CI
+
 ## 0.0.17 (2026-12-14)
 
 - Run regression tests and verify the signed macOS build in CI
