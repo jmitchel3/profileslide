@@ -10,6 +10,9 @@ private let keyW: Int64 = 13, keyP: Int64 = 35, keyN: Int64 = 45
 // The event tap runs on the main run loop. A later browser event can arrive
 // before the queued shortcut or swipe has had a chance to present its prompt.
 private var selectionGeneration: UInt = 0
+// Hold this until the matching key-up. The first press can dismiss the
+// switcher or select a different, unlocked tab before the first repeat.
+private var consumedCloseKey = false
 
 func enqueueProfileSelection(_ select: @escaping () -> Void) {
     let generation = selectionGeneration
@@ -22,6 +25,12 @@ func cancelProfileInput() {
     selectionGeneration &+= 1
     if OpenPrompt.shared.isVisible { OpenPrompt.shared.dismiss() }
     if QuickSwitcher.shared.isVisible { QuickSwitcher.shared.dismiss() }
+}
+
+func handleKeyUp(_ event: CGEvent) -> CGEvent? {
+    guard event.getIntegerValueField(.keyboardEventKeycode) == keyW, consumedCloseKey else { return event }
+    consumedCloseKey = false
+    return nil
 }
 
 private func typedCharacters(from event: CGEvent) -> String? {
@@ -39,6 +48,10 @@ func handleKey(_ event: CGEvent) -> CGEvent? {
     let code = event.getIntegerValueField(.keyboardEventKeycode)
     let mods = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
     let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+    if code == keyW {
+        if isRepeat && consumedCloseKey { return nil }
+        if !isRepeat { consumedCloseKey = false } // recover from a missed key-up
+    }
     let switcher = QuickSwitcher.shared
 
     // Global Quick Switcher hotkey: ⌥⌃Space works from any app.
@@ -75,7 +88,8 @@ func handleKey(_ event: CGEvent) -> CGEvent? {
             return nil
         }
         if mods == .maskCommand && code == keyW {
-            if !isRepeat { switcher.sleepSelection() }
+            consumedCloseKey = true
+            cancelProfileInput()
             return nil
         }
         if code == keyDelete && mods.isEmpty {
@@ -131,6 +145,7 @@ func handleKey(_ event: CGEvent) -> CGEvent? {
     // Arc-style locked tab protection: ⌘W on a pinned or grouped tab jumps to another tab instead of closing it.
     if mods == .maskCommand, code == keyW, (lockPinnedTabsEnabled() || lockTabGroupsEnabled()),
        handleLockedTabCloseShortcut(isRepeat: isRepeat) {
+        consumedCloseKey = true
         return nil
     }
 

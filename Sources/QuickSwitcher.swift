@@ -3,59 +3,6 @@
 
 import SwiftUI
 
-final class QuickSwitcherModel: ObservableObject {
-    @Published var query = "" {
-        didSet { applyFilter() }
-    }
-    @Published var allProfiles: [Profile] = []
-    @Published var filtered: [Profile] = []
-    @Published var selectedIndex = 0
-    @Published var openDirs: Set<String> = []
-    @Published var focusedDir: String?
-    @Published var sleepingDirs: Set<String> = []
-    @Published var chromeActive = false
-
-    func load(profiles: [Profile], openDirs: Set<String>, focusedDir: String?,
-              sleepingDirs: Set<String>, chromeActive: Bool) {
-        self.allProfiles = profiles
-        self.openDirs = openDirs
-        self.focusedDir = focusedDir
-        self.sleepingDirs = sleepingDirs
-        self.chromeActive = chromeActive
-        self.query = ""
-        self.filtered = profiles
-        // Pre-select the next profile after the currently focused one for instant ⌃Space + Return switching
-        if let focusedDir, let current = profiles.firstIndex(where: { $0.dir == focusedDir }), profiles.count > 1 {
-            selectedIndex = (current + 1) % profiles.count
-        } else {
-            selectedIndex = 0
-        }
-    }
-
-    func applyFilter() {
-        filtered = filterProfiles(allProfiles, query: query)
-        if selectedIndex >= filtered.count {
-            selectedIndex = max(0, filtered.count - 1)
-        }
-    }
-
-    func moveSelection(by delta: Int) {
-        guard !filtered.isEmpty else { return }
-        selectedIndex = (selectedIndex + delta + filtered.count) % filtered.count
-    }
-
-    var selectedProfile: Profile? {
-        guard filtered.indices.contains(selectedIndex) else { return nil }
-        return filtered[selectedIndex]
-    }
-
-    func shortcutNumber(for dir: String) -> Int? {
-        guard preferences().controlNumberShortcuts,
-              let idx = allProfiles.firstIndex(where: { $0.dir == dir }), idx < 9 else { return nil }
-        return idx + 1
-    }
-}
-
 final class QuickSwitcher {
     static let shared = QuickSwitcher()
     private let panel: NSPanel
@@ -108,18 +55,11 @@ final class QuickSwitcher {
         let sleeping = Set(sessions.filter { $0.value.sleeping && !$0.value.urls.isEmpty }.keys)
 
         model.load(profiles: profiles, openDirs: openDirs, focusedDir: focusedDir,
-                   sleepingDirs: sleeping, chromeActive: isChromeActive)
+                   sleepingDirs: sleeping, chromeActive: isChromeActive, showShortcuts: shortcutsEnabled())
 
-        let view = QuickSwitcherView(
-            model: model,
-            onSelect: { [weak self] p, moveTab in
-                self?.activate(p, moveTab: moveTab)
-            },
-            onSleep: { [weak self] p in
-                self?.sleep(p)
-            },
-            onDismiss: { [weak self] in self?.dismiss() }
-        )
+        let view = QuickSwitcherView(model: model) { [weak self] profile, moveTab in
+            self?.activate(profile, moveTab: moveTab)
+        }
         let host = FirstMouseHostingView(rootView: view)
         let size = host.fittingSize
         panel.contentView = host
@@ -170,11 +110,6 @@ final class QuickSwitcher {
         activate(p, moveTab: moveTab)
     }
 
-    func sleepSelection() {
-        guard let p = model.selectedProfile, model.openDirs.contains(p.dir) else { return }
-        sleep(p)
-    }
-
     private func activate(_ profile: Profile, moveTab: Bool) {
         let canMove = moveTab && model.chromeActive && profile.dir != model.focusedDir
         dismiss()
@@ -186,20 +121,11 @@ final class QuickSwitcher {
             }
         }
     }
-
-    private func sleep(_ profile: Profile) {
-        dismiss()
-        DispatchQueue.main.async {
-            sleepProfile(profile)
-        }
-    }
 }
 
 struct QuickSwitcherView: View {
     @ObservedObject var model: QuickSwitcherModel
     let onSelect: (Profile, Bool) -> Void
-    let onSleep: (Profile) -> Void
-    let onDismiss: () -> Void
     @State private var hoveredDir: String?
 
     private var accentTint: Color {
@@ -276,7 +202,6 @@ struct QuickSwitcherView: View {
                                 .onHover { inside in
                                     if inside {
                                         hoveredDir = profile.dir
-                                        model.selectedIndex = index
                                     } else if hoveredDir == profile.dir {
                                         hoveredDir = nil
                                     }
@@ -291,7 +216,7 @@ struct QuickSwitcherView: View {
                         .padding(.vertical, 8)
                     }
                     .frame(maxHeight: 300)
-                    .onChange(of: model.selectedIndex) { _, _ in
+                    .onChange(of: model.selectedProfile?.dir, initial: true) { _, _ in
                         if let dir = model.selectedProfile?.dir {
                             proxy.scrollTo(dir, anchor: .center)
                         }
@@ -306,9 +231,6 @@ struct QuickSwitcherView: View {
                 footerHint("↩", "Switch")
                 if model.chromeActive {
                     footerHint("⇧↩", "Move Tab")
-                }
-                if let sel = model.selectedProfile, model.openDirs.contains(sel.dir) {
-                    footerHint("⌘W", "Sleep")
                 }
                 Spacer()
                 footerHint("esc", "Close")

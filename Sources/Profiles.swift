@@ -241,13 +241,19 @@ struct PendingOpenTracker: Equatable {
         }
     }
 
+    mutating func requestFocus(for dir: String, at now: Date = Date()) {
+        guard isActive(for: dir, at: now) else { return }
+        current?.shouldFocus = true
+    }
+
     func activeEntry(at now: Date = Date()) -> Entry? {
         guard let entry = current, now < entry.deadline else { return nil }
         return entry
     }
 
     func activeDir(at now: Date = Date()) -> String? {
-        activeEntry(at: now)?.dir
+        guard let entry = activeEntry(at: now), entry.shouldFocus else { return nil }
+        return entry.dir
     }
 
     func isActive(for dir: String, at now: Date = Date()) -> Bool {

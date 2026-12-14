@@ -304,8 +304,10 @@ final class PendingOpenController {
 
     var activeDir: String? { tracker.activeDir() }
 
-    func shouldSuppressDuplicateOpen(for dir: String, hasExistingWindow: Bool) -> Bool {
-        tracker.shouldSuppressDuplicateOpen(for: dir, hasExistingWindow: hasExistingWindow)
+    func refocusPendingOpen(for dir: String, hasExistingWindow: Bool) -> Bool {
+        guard tracker.shouldSuppressDuplicateOpen(for: dir, hasExistingWindow: hasExistingWindow) else { return false }
+        tracker.requestFocus(for: dir)
+        return true
     }
 
     func cancelFocusIfDifferent(than dir: String) {
@@ -473,7 +475,7 @@ func launchChromeProfile(dir: String, urls: [String] = [], chrome: NSRunningAppl
 
 func activateProfile(_ target: Profile, ifClosed: ClosedProfileAction = .open, allowLaunchChrome: Bool = false) {
     guard let chrome = chromeApp() else {
-        if allowLaunchChrome && !pendingOpen.shouldSuppressDuplicateOpen(for: target.dir, hasExistingWindow: false) {
+        if allowLaunchChrome && !pendingOpen.refocusPendingOpen(for: target.dir, hasExistingWindow: false) {
             openProfileWindow(target)
         }
         return
@@ -484,7 +486,9 @@ func activateProfile(_ target: Profile, ifClosed: ClosedProfileAction = .open, a
 
     // Windows come front-to-back, so the first match is the most recently used.
     let matches = profileWindows(app, for: target.dir)
-    if pendingOpen.shouldSuppressDuplicateOpen(for: target.dir, hasExistingWindow: !matches.isEmpty) {
+    let prompt = OpenPrompt.shared
+    if pendingOpen.refocusPendingOpen(for: target.dir, hasExistingWindow: !matches.isEmpty) {
+        if prompt.isVisible { prompt.dismiss() }
         log("ignored duplicate open")
         let visibleProfiles = orderedProfiles()
         var openDirs = openProfileDirs()
@@ -493,14 +497,13 @@ func activateProfile(_ target: Profile, ifClosed: ClosedProfileAction = .open, a
                               subtitle: "Opening…", over: sourceFrame)
         return
     }
-    let prompt = OpenPrompt.shared
+    pendingOpen.cancelFocusIfDifferent(than: target.dir)
     if matches.isEmpty, case .ask(let shortcut) = ifClosed {
         performSwitchHaptic()
         prompt.show(target, shortcut: shortcut, over: sourceFrame)
         return
     }
     if prompt.isVisible { prompt.dismiss() }
-    pendingOpen.cancelFocusIfDifferent(than: target.dir)
     snapshotSessionsIfNeeded() // save the tabs of the profile being left
     SetupGuide.shared.willSwitch(to: target.dir, in: app)
     let visible = matches.first { (attr($0, kAXMinimizedAttribute) as? Bool) != true }
@@ -1088,7 +1091,7 @@ final class Overlay {
             teardownObserver()
             timer?.invalidate(); timer = nil
             panel.orderOut(nil)
-            if OpenPrompt.shared.isVisible { OpenPrompt.shared.dismiss() }
+            cancelProfileInput()
             MenuBarController.shared.updateButton()
         }
     }
@@ -1234,12 +1237,13 @@ func handleScroll(_ event: CGEvent) -> CGEvent? {
 }
 
 func installTap() {
-    let events: [CGEventType] = [.scrollWheel, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+    let events: [CGEventType] = [.scrollWheel, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown]
     let mask = events.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
     tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                             eventsOfInterest: mask, callback: { _, type, event, _ in
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             gesture = ScrollGesture()
+            cancelProfileInput()
             overlay?.setSwipeProgress(0)
             if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
             log("tap re-enabled after \(type == .tapDisabledByTimeout ? "timeout" : "user input")")
@@ -1248,6 +1252,7 @@ func installTap() {
         let result: CGEvent?
         switch type {
         case .keyDown: result = handleKey(event)
+        case .keyUp: result = handleKeyUp(event)
         case .scrollWheel: result = handleScroll(event)
         case .leftMouseDown, .rightMouseDown, .otherMouseDown: result = handleMouseDown(event)
         default: result = event

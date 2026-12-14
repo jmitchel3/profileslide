@@ -47,14 +47,12 @@ final class QuickSwitcher {
     var selectionMoves: [Int] = []
     var query = ""
     var confirmedMoveTab: Bool?
-    var sleepCalls = 0
     func toggle(global: Bool) { lastGlobal = global; isVisible.toggle() }
     func dismiss() { isVisible = false }
     func moveSelection(by delta: Int) { selectionMoves.append(delta) }
     func appendText(_ text: String) { query.append(text) }
     func backspace() { if !query.isEmpty { query.removeLast() } }
     func confirmSelection(moveTab: Bool = false) { confirmedMoveTab = moveTab; dismiss() }
-    func sleepSelection() { sleepCalls += 1; dismiss() }
     func receivesMouseDown(_ event: CGEvent) -> Bool { isVisible && clickInside }
 }
 
@@ -102,7 +100,12 @@ precondition(handleKey(key(51)) == nil && switcher.query == "") // backspace
 precondition(handleKey(key(36, .maskShift)) == nil && !switcher.isVisible && switcher.confirmedMoveTab == true)
 
 switcher.isVisible = true
-precondition(handleKey(key(13, .maskCommand)) == nil && !switcher.isVisible && switcher.sleepCalls == 1)
+precondition(handleKey(key(13, .maskCommand)) == nil && !switcher.isVisible)
+let repeatW = key(13, .maskCommand)
+repeatW.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+let releaseW = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: false)!
+precondition(handleKey(repeatW) == nil && handleKeyUp(releaseW) == nil)
+precondition(handleKey(repeatW) === repeatW)
 
 switcher.isVisible = true
 let clickOutside = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: .zero, mouseButton: .left)!
@@ -124,15 +127,20 @@ lockedCloseCalls = []
 prompt.isVisible = true
 precondition(handleKey(key(13, .maskCommand)) == nil && !prompt.isVisible)
 precondition(lockedCloseCalls == [false])
+activeTabIsLocked = false
+precondition(handleKey(repeatW) == nil && lockedCloseCalls == [false])
+let releaseOther = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false)!
+precondition(handleKeyUp(releaseOther) === releaseOther && handleKey(repeatW) == nil)
+precondition(handleKeyUp(releaseW) == nil)
+precondition(handleKeyUp(releaseW) === releaseW)
+activeTabIsLocked = true
 // ⇧⌘W and ⌥⌘W pass through untouched.
 let closeWin = key(13, [.maskCommand, .maskShift])
 precondition(handleKey(closeWin) === closeWin)
 let optClose = key(13, [.maskCommand, .maskAlternate])
 precondition(handleKey(optClose) === optClose)
 precondition(lockedCloseCalls == [false])
-// Autorepeat ⌘W reports isRepeat = true and stays swallowed.
-let repeatW = key(13, .maskCommand)
-repeatW.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+// A repeat that started elsewhere and reaches a locked tab is still handled.
 precondition(handleKey(repeatW) == nil && lockedCloseCalls == [false, true])
 // When active tab is not locked, ⌘W passes through to Chrome.
 activeTabIsLocked = false
@@ -169,6 +177,10 @@ activeTabIsLocked = false
 middleClickHitsLocked = false
 
 // Input arriving before a deferred selection gets to display the prompt.
+precondition(handleKey(shortcut) == nil)
+switcher.isVisible = true
+cancelProfileInput() // Chrome lost focus before the queued selection ran.
+precondition(!switcher.isVisible)
 precondition(handleKey(shortcut) == nil)
 let letter = key(0)
 precondition(handleKey(letter) === letter)

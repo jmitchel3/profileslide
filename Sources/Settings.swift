@@ -315,7 +315,7 @@ struct SettingsView: View {
             } header: {
                 Text("Keyboard")
             } footer: {
-                Text("In Quick Switcher, type to filter, press ↩ to switch, ⇧↩ to move the active tab, or ⌘W to sleep an open profile.")
+                Text("Type to filter profiles. Press ↩ to switch or ⇧↩ to move the active tab. Esc and ⌘W dismiss Quick Switcher.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
 

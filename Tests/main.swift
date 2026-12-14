@@ -168,6 +168,33 @@ precondition(filterProfiles(catalog, query: "🚀").map(\.dir) == [sideP.dir])
 precondition(filterProfiles(catalog, query: "zzzz").isEmpty)
 print("Quick Switcher fuzzy filter checks passed")
 
+// Return follows the best ranked result even after a previous choice or hover.
+let palette = QuickSwitcherModel()
+let workshop = Profile(dir: "Workshop", name: "Workshop", email: "", color: nil, accountName: nil)
+let choices = [personal, ada, workshop]
+palette.load(profiles: choices, openDirs: [personal.dir], focusedDir: personal.dir,
+             sleepingDirs: [], chromeActive: true, showShortcuts: true)
+precondition(palette.selectedIndex == 1 && palette.selectedProfile?.dir == ada.dir)
+palette.query = "work"
+precondition(palette.selectedIndex == 0 && palette.selectedProfile?.dir == ada.dir)
+precondition(palette.shortcutNumber(for: ada.dir) == 2)
+palette.moveSelection(by: -1)
+precondition(palette.selectedProfile?.dir == workshop.dir)
+palette.query = " WORK "
+precondition(palette.selectedProfile?.dir == ada.dir)
+palette.query = "nobody matching"
+palette.moveSelection(by: 1)
+precondition(palette.filtered.isEmpty && palette.selectedProfile == nil)
+palette.query = " "
+precondition(palette.selectedIndex == 1)
+palette.load(profiles: choices, openDirs: [], focusedDir: workshop.dir,
+             sleepingDirs: [ada.dir], chromeActive: false, showShortcuts: false)
+precondition(palette.selectedProfile?.dir == personal.dir && palette.shortcutNumber(for: ada.dir) == nil)
+palette.load(profiles: [], openDirs: [], focusedDir: nil,
+             sleepingDirs: [], chromeActive: false, showShortcuts: true)
+precondition(palette.selectedProfile == nil)
+print("Quick Switcher selection checks passed")
+
 // Unified Window Mode same-display frame sync logic.
 let screen1 = CGRect(x: 0, y: 0, width: 1512, height: 982)
 let screen2 = CGRect(x: 1512, y: 0, width: 2560, height: 1440)
@@ -202,6 +229,12 @@ precondition(!pendingTracker.shouldSuppressDuplicateOpen(for: personal.dir, hasE
 precondition(adjacentProfileIndex(in: profiles, direction: 1, pending: pendingTracker.activeDir(at: t0.addingTimeInterval(1.0)), focused: ada.dir) == 2)
 pendingTracker.cancelFocusIfDifferent(than: personal.dir)
 precondition(pendingTracker.current?.shouldFocus == false)
+let stillOpening = t0.addingTimeInterval(2.1)
+precondition(pendingTracker.activeDir(at: stillOpening) == nil)
+precondition(swipe(1, pending: pendingTracker.activeDir(at: stillOpening), focused: personal.dir) == 0)
+precondition(pendingTracker.shouldSuppressDuplicateOpen(for: grace.dir, hasExistingWindow: false, at: stillOpening))
+pendingTracker.requestFocus(for: grace.dir, at: stillOpening)
+precondition(pendingTracker.activeDir(at: stillOpening) == grace.dir)
 precondition(pendingTracker.activeDir(at: t0.addingTimeInterval(8.1)) == nil)
 precondition(!pendingTracker.shouldSuppressDuplicateOpen(for: grace.dir, hasExistingWindow: false, at: t0.addingTimeInterval(8.1)))
 pendingTracker.clear(ifDir: ada.dir)
