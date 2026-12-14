@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.24 (2026-12-14)
+
+- Keep concurrent profile launches and wake checks independent
+
 ## 0.0.23 (2026-12-14)
 
 - Separate Chrome and UI state and enforce Swift 6 concurrency checks
