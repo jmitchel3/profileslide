@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.21 (2026-12-14)
+
+- Verify the app architecture with the Xcode input order
+
 ## 0.0.20 (2026-12-14)
 
 - Choose the best search match and protect tabs during rapid switching
