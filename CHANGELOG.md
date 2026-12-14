@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.20 (2026-12-14)
+
+- Choose the best search match and protect tabs during rapid switching
+
 ## 0.0.19 (2026-12-14)
 
 - Verify Chrome sessions and destination tabs before closing originals
