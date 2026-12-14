@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.22 (2026-12-14)
+
+- Defer locked tab fallback selection until after the keyboard callback
+
 ## 0.0.21 (2026-12-14)
 
 - Verify the app architecture with the Xcode input order
