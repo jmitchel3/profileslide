@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.26 (2026-12-14)
+
+- Show Quick Switcher actions only when they are available
+
 ## 0.0.25 (2026-12-14)
 
 - Exercise Move, Sleep and wake across a disposable Chrome restart
