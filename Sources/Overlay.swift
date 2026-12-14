@@ -129,6 +129,7 @@ final class Overlay {
             timer?.invalidate(); timer = nil
             panel.orderOut(nil)
             cancelProfileInput()
+            pendingOpen.cancelFocus()
             MenuBarController.shared.updateButton()
         }
     }

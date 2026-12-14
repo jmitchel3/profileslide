@@ -217,20 +217,22 @@ func moveCurrentTab(to target: Profile) {
         }
 
         let handoff = Handoff()
+        var attempt: UUID?
         var urls = [move.source.url]
         if move.targetWindows.isEmpty {
+            guard !pendingOpen.isOpening(dir) else { throw TabError.changed }
             let saved: SavedSession?
             do { saved = try SessionStore.shared.read()[dir] }
             catch { throw TabError.readFailed }
             let waking = saved?.sleeping == true ? saved : nil
             if let waking { urls += waking.missing(from: urls) }
             let ref = preferences().syncWindowFrame && !isFullscreen(source) ? frame(source) : nil
-            pendingOpen.watch(target: target, in: before.app, excluding: before.elements,
-                              referenceFrame: ref, showArrivalHUD: false, waking: waking)
+            attempt = pendingOpen.watch(target: target, in: before.app, excluding: before.elements,
+                                        referenceFrame: ref, showArrivalHUD: false, waking: waking)
         }
         guard launchChromeProfile(dir: dir, urls: urls, chrome: chrome,
                                   onExit: { handoff.succeeded = $0 }) else {
-            if move.targetWindows.isEmpty { pendingOpen.clear(ifDir: dir) }
+            if let attempt { pendingOpen.clear(dir: dir, id: attempt) }
             throw TabError.unconfirmed
         }
 
@@ -256,7 +258,7 @@ func moveCurrentTab(to target: Profile) {
             if receipt != nil { break }
         }
         guard let receipt else {
-            if move.targetWindows.isEmpty { pendingOpen.clear(ifDir: dir) }
+            if let attempt { pendingOpen.clear(dir: dir, id: attempt) }
             throw TabError.unconfirmed
         }
         guard !chrome.isTerminated else { throw TabError.checkOriginal }

@@ -212,52 +212,52 @@ func uniqueProfileMenuTitle(for target: Profile, in profiles: [Profile]) -> Stri
     return profiles.filter { $0.windowName(in: profiles) == title }.count == 1 ? title : nil
 }
 
-/// Tracks an in-flight profile window launch so duplicate opens are suppressed,
-/// swiping past an opening profile still advances, and switching away cancels focus theft.
-struct PendingOpenTracker: Equatable {
-    struct Entry: Equatable {
+/// Every opening profile keeps its own restore information. Only the latest
+/// selection controls the swipe position and can request focus on arrival.
+struct PendingOpenTracker<Context> {
+    struct Entry {
+        let id = UUID()
         let dir: String
         let startedAt: Date
         let deadline: Date
-        var shouldFocus: Bool
+        let context: Context
     }
 
-    private(set) var current: Entry?
+    private(set) var entries: [String: Entry] = [:]
+    private(set) var focusedDir: String?
 
-    mutating func begin(dir: String, at now: Date = Date(), timeout: TimeInterval = 8.0, shouldFocus: Bool = true) {
-        current = Entry(dir: dir, startedAt: now, deadline: now.addingTimeInterval(timeout), shouldFocus: shouldFocus)
+    @discardableResult
+    mutating func begin(dir: String, context: Context, at now: Date = Date(), timeout: TimeInterval = 8) -> UUID {
+        let entry = Entry(dir: dir, startedAt: now, deadline: now.addingTimeInterval(timeout), context: context)
+        entries[dir] = entry
+        focusedDir = dir
+        return entry.id
     }
 
-    mutating func clear(ifDir dir: String? = nil) {
-        if dir == nil || current?.dir == dir {
-            current = nil
-        }
+    @discardableResult
+    mutating func clear(dir: String, id: UUID) -> Entry? {
+        // A delayed exit from a timed-out launcher must not cancel a retry.
+        guard entries[dir]?.id == id else { return nil }
+        if focusedDir == dir { focusedDir = nil }
+        return entries.removeValue(forKey: dir)
     }
 
-    mutating func cancelFocusIfDifferent(than dir: String) {
-        if var entry = current, entry.dir != dir {
-            entry.shouldFocus = false
-            current = entry
-        }
+    mutating func cancelFocus(unless dir: String? = nil) {
+        if focusedDir != dir { focusedDir = nil }
     }
 
     mutating func requestFocus(for dir: String, at now: Date = Date()) {
-        guard isActive(for: dir, at: now) else { return }
-        current?.shouldFocus = true
-    }
-
-    func activeEntry(at now: Date = Date()) -> Entry? {
-        guard let entry = current, now < entry.deadline else { return nil }
-        return entry
+        if isActive(for: dir, at: now) { focusedDir = dir }
     }
 
     func activeDir(at now: Date = Date()) -> String? {
-        guard let entry = activeEntry(at: now), entry.shouldFocus else { return nil }
-        return entry.dir
+        guard let dir = focusedDir, isActive(for: dir, at: now) else { return nil }
+        return dir
     }
 
     func isActive(for dir: String, at now: Date = Date()) -> Bool {
-        activeEntry(at: now)?.dir == dir
+        guard let entry = entries[dir] else { return false }
+        return now < entry.deadline
     }
 
     func shouldSuppressDuplicateOpen(for dir: String, hasExistingWindow: Bool, at now: Date = Date()) -> Bool {

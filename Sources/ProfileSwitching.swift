@@ -12,105 +12,6 @@ func switchProfile(direction: Int) {
     selectProfile(at: index, in: profiles)
 }
 
-/// Manages an in-flight profile window launch with event-driven AX wakeups and a lightweight fallback poll.
-final class PendingOpenController {
-    private var tracker = PendingOpenTracker()
-    private var target: Profile?
-    private var app: AXUIElement?
-    private var before: [AXUIElement] = []
-    private var referenceFrame: CGRect?
-    private var showArrivalHUD = true
-    private var waking: SavedSession?
-    private var timer: Timer?
-
-    var activeDir: String? { tracker.activeDir() }
-
-    func refocusPendingOpen(for dir: String, hasExistingWindow: Bool) -> Bool {
-        guard tracker.shouldSuppressDuplicateOpen(for: dir, hasExistingWindow: hasExistingWindow) else { return false }
-        tracker.requestFocus(for: dir)
-        return true
-    }
-
-    func cancelFocusIfDifferent(than dir: String) {
-        tracker.cancelFocusIfDifferent(than: dir)
-    }
-
-    func clear(ifDir dir: String? = nil) {
-        if dir == nil || tracker.current?.dir == dir {
-            timer?.invalidate()
-            timer = nil
-            tracker.clear()
-            target = nil
-            app = nil
-            before = []
-            referenceFrame = nil
-            showArrivalHUD = true
-            waking = nil
-        }
-    }
-
-    func watch(target: Profile, in app: AXUIElement?, excluding before: [AXUIElement],
-               referenceFrame: CGRect?, shouldFocus: Bool = true, showArrivalHUD: Bool = true,
-               waking: SavedSession? = nil) {
-        clear()
-        self.target = target
-        self.app = app
-        self.before = before
-        self.referenceFrame = referenceFrame
-        self.showArrivalHUD = showArrivalHUD
-        self.waking = waking
-        tracker.begin(dir: target.dir, timeout: 8.0, shouldFocus: shouldFocus)
-        timer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkNow() }
-        }
-    }
-
-    func checkNow() {
-        guard let entry = tracker.current, let target else { return }
-        if Date() >= entry.deadline {
-            log("timed out waiting for new Chrome window")
-            if showArrivalHUD, entry.shouldFocus {
-                SwitchHUD.shared.show(profile: target, profiles: orderedProfiles(), openDirs: openProfileDirs(),
-                                      subtitle: waking == nil ? "Couldn’t confirm the new window." : "Restore unconfirmed. Saved tabs kept.",
-                                      over: referenceFrame, isError: true)
-            }
-            clear()
-            return
-        }
-        guard let app = app ?? chromeApp().map(chromeAX) else { return }
-        let matches = profileWindows(app, for: entry.dir, excluding: before)
-        guard let w = matches.first else { return }
-        if let waking { confirmWake(of: target, expected: waking) }
-
-        let elapsedMs = Int(Date().timeIntervalSince(entry.startedAt) * 1000)
-        let shouldFocus = entry.shouldFocus
-        let ref = referenceFrame
-        let showHUD = showArrivalHUD
-        clear()
-
-        if let ref, preferences().syncWindowFrame, !isFullscreen(w) {
-            setWindowFrame(w, to: ref)
-        }
-        if shouldFocus {
-            AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
-            AXUIElementPerformAction(w, kAXRaiseAction as CFString)
-            chromeApp()?.activate()
-            if showHUD {
-                let visibleProfiles = orderedProfiles()
-                var openDirs = WindowProfiles(app: app, focused: w, profiles: orderedProfiles(includeHidden: true)).openDirs
-                openDirs.insert(target.dir)
-                SwitchHUD.shared.show(profile: target, profiles: visibleProfiles, openDirs: openDirs, over: ref ?? frame(w))
-                overlay?.flash(name: target.name)
-            }
-            MenuBarController.shared.updateButton(focusedProfile: target)
-        }
-        overlay?.refresh()
-        log("profile window appeared in \(elapsedMs)ms")
-    }
-}
-
-let pendingOpen = PendingOpenController()
-
 /// Opens a profile directly inside the running Chrome process by invoking its Profiles menu item
 /// via Accessibility, avoiding any subprocess spawn or LaunchServices delay.
 func openViaChromeProfilesMenu(_ target: Profile, in app: AXUIElement, allProfiles: [Profile]) -> Bool {
@@ -218,7 +119,7 @@ func activateProfile(_ target: Profile, ifClosed: ClosedProfileAction = .open, a
                               subtitle: "Opening…", over: sourceFrame)
         return
     }
-    pendingOpen.cancelFocusIfDifferent(than: target.dir)
+    pendingOpen.cancelFocus(unless: target.dir)
     if matches.isEmpty, case .ask(let shortcut) = ifClosed {
         performSwitchHaptic()
         prompt.show(target, shortcut: shortcut, over: sourceFrame)
@@ -229,7 +130,7 @@ func activateProfile(_ target: Profile, ifClosed: ClosedProfileAction = .open, a
     SetupGuide.shared.willSwitch(to: target.dir, in: app)
     let visible = matches.first { (attr($0, kAXMinimizedAttribute) as? Bool) != true }
     guard let w = visible ?? matches.first else { openProfileWindow(target); return }
-    pendingOpen.clear(ifDir: target.dir)
+    pendingOpen.acknowledgeArrival(for: target.dir)
 
     let wasMinimized = (attr(w, kAXMinimizedAttribute) as? Bool) == true
     if wasMinimized {
@@ -284,7 +185,8 @@ func openProfileWindow(_ target: Profile) {
         return
     }
     let urls = plan.urls
-    pendingOpen.watch(target: target, in: app, excluding: before, referenceFrame: alignTarget, waking: plan.waking)
+    let attempt = pendingOpen.watch(target: target, in: app, excluding: before,
+                                    referenceFrame: alignTarget, waking: plan.waking)
 
     var openedViaMenu = false
     if let app, urls.isEmpty {
@@ -293,15 +195,16 @@ func openProfileWindow(_ target: Profile) {
     if !openedViaMenu {
         if !urls.isEmpty { log("  with \(urls.count) tab(s) (\(target.settings.opens.rawValue))") }
         let dir = target.dir
-        let ok = launchChromeProfile(dir: dir, urls: urls, chrome: chrome) { success in
-            if !success { pendingOpen.clear(ifDir: dir) }
-        }
-        guard ok else {
-            pendingOpen.clear(ifDir: dir)
+        let failed: @MainActor @Sendable () -> Void = {
+            let shouldNotify = pendingOpen.activeDir == dir
+            guard pendingOpen.clear(dir: dir, id: attempt), shouldNotify else { return }
             SwitchHUD.shared.show(profile: target, profiles: allProfiles, openDirs: openProfileDirs(),
                                   subtitle: "Chrome couldn’t start. Saved tabs kept.", over: sourceFrame, isError: true)
-            return
         }
+        let ok = launchChromeProfile(dir: dir, urls: urls, chrome: chrome) { success in
+            if !success { failed() }
+        }
+        guard ok else { failed(); return }
     }
 
     performSwitchHaptic()
