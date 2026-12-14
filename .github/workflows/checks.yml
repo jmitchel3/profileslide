@@ -11,7 +11,9 @@ permissions:
 
 jobs:
   check:
-    runs-on: macos-26
+    # Keep tests native and cross-build the distribution architecture. The
+    # hosted arm64 pool sometimes expires jobs before assigning a runner.
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -21,8 +23,9 @@ jobs:
         run: Tests/run.sh
       - name: Build and verify the signed app
         run: |
-          ./build.sh
+          PROFILESLIDE_ARCH=arm64 ./build.sh
           app=build/ProfileSlide.app
+          lipo -verify_arch arm64 "$app/Contents/MacOS/ProfileSlide"
           plist="$app/Contents/Info.plist"
           plutil -lint "$plist"
           codesign --verify --strict --verbose=2 "$app"
