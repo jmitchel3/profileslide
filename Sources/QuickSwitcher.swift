@@ -104,7 +104,7 @@ final class QuickSwitcher {
             focusedDir = wp.focusedDir
             if isChromeActive { targetWindowFrame = focusedWin.flatMap(frame) }
         }
-        let sessions = SessionStore.load()
+        let sessions = ((try? SessionStore.shared.read()) ?? [:])
         let sleeping = Set(sessions.filter { $0.value.sleeping && !$0.value.urls.isEmpty }.keys)
 
         model.load(profiles: profiles, openDirs: openDirs, focusedDir: focusedDir,

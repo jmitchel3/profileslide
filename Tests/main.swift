@@ -182,24 +182,6 @@ precondition(!shouldSyncWindowFrame(source: srcOn1, target: dstOn1, screens: [sc
 precondition(shouldSyncWindowFrame(source: srcOn1, target: dstOn2, screens: [screen1, screen2], sourceFullscreen: false, targetFullscreen: false, targetMinimized: true))
 print("Unified window sync checks passed")
 
-// Tab window matching under identical window frames (Unified Window Mode).
-let sharedFrame = CGRect(x: 100, y: 80, width: 1200, height: 800)
-let axWins = [
-    AXWindowDescriptor(dir: "Default", frame: sharedFrame, title: "Inbox - Google Chrome - Ada (Work)"),
-    AXWindowDescriptor(dir: "Profile 2", frame: sharedFrame, title: "Inbox - Google Chrome - Grace (Work)"),
-    AXWindowDescriptor(dir: "Profile 3", frame: sharedFrame, title: "Docs - Google Chrome - Home"),
-]
-let scriptWins = [
-    ScriptWindowDescriptor(frame: sharedFrame, activeTitle: "Inbox", urls: ["https://mail.work.com", "chrome://newtab/"]),
-    ScriptWindowDescriptor(frame: sharedFrame, activeTitle: "Inbox", urls: ["https://mail.grace.com"]),
-    ScriptWindowDescriptor(frame: sharedFrame, activeTitle: "Docs", urls: ["https://docs.home.com"]),
-]
-let matched = matchTabWindows(axWindows: axWins, scriptWindows: scriptWins)
-precondition(matched["Default"] == ["https://mail.work.com"])
-precondition(matched["Profile 2"] == ["https://mail.grace.com"])
-precondition(matched["Profile 3"] == ["https://docs.home.com"])
-print("Tab window matching checks passed")
-
 // Chrome Profiles menu title matching & ambiguity rejection.
 precondition(uniqueProfileMenuTitle(for: ada, in: profiles) == "Ada (Work)")
 precondition(uniqueProfileMenuTitle(for: grace, in: profiles) == "Grace (Work)")

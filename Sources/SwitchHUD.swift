@@ -28,8 +28,8 @@ final class SwitchHUD {
 
     /// Shows a brief banner centered near the top of `windowFrame` (AX top-left coordinates).
     func show(profile: Profile, profiles: [Profile], openDirs: Set<String>,
-              subtitle: String? = nil, over windowFrame: CGRect?, duration: TimeInterval? = nil) {
-        guard preferences().showSwitchHUD || subtitle != nil else { return }
+              subtitle: String? = nil, over windowFrame: CGRect?, duration: TimeInterval? = nil, isError: Bool = false) {
+        guard preferences().showSwitchHUD || isError else { return }
         let view = SwitchHUDView(profile: profile, profiles: profiles, openDirs: openDirs, subtitle: subtitle)
         let host = NSHostingView(rootView: view)
         let size = host.fittingSize
@@ -56,7 +56,7 @@ final class SwitchHUD {
             panel.animator().alphaValue = 1
         }
 
-        let delay: TimeInterval = duration ?? (subtitle == nil ? 1.05 : 1.65)
+        let delay: TimeInterval = duration ?? (isError ? 4.0 : (subtitle == nil ? 1.05 : 1.65))
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             NSAnimationContext.runAnimationGroup({ ctx in

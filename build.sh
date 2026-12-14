@@ -26,7 +26,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
   <key>LSMinimumSystemVersion</key><string>${MACOS_MIN_VERSION}</string>
   <key>LSUIElement</key><true/>
-  <key>NSAppleEventsUsageDescription</key><string>Reads the tabs open in each Chrome profile so a profile can reopen with them.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Reads Chrome tabs to save and restore sessions, and closes verified tabs or windows when you choose Move or Sleep.</string>
 </dict>
 </plist>
 PLIST

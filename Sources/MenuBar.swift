@@ -92,7 +92,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         } else {
             wp = WindowProfiles()
         }
-        let sessions = SessionStore.load()
+        let sessions = ((try? SessionStore.shared.read()) ?? [:])
 
         for (i, p) in visible.enumerated() {
             let isOpen = wp.openDirs.contains(p.dir)

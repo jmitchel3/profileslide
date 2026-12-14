@@ -43,7 +43,7 @@ final class SettingsModel: ObservableObject {
             do {
                 if launchAtLogin { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             } catch {
-                log("launch at login change failed: \(error)")
+                log("launch at login change failed")
                 launchAtLogin = SMAppService.mainApp.status == .enabled
             }
         }
@@ -467,13 +467,11 @@ func snapshot(_ which: String, to path: String) {
 struct ProfileDetailView: View {
     @Binding var row: SettingsModel.Row
     let onDone: () -> Void
-    @State private var sites: [Site] = []
+    @State private var showingSites = false
     @State private var isOpen = false
     @State private var busy = false
     @State private var message: String?
-    @State private var refresh = 0
-
-    private var session: SavedSession? { _ = refresh; return SessionStore.load()[row.id] }
+    @State private var session: SavedSession?
 
     private var footer: String {
         switch row.opens {
@@ -503,6 +501,24 @@ struct ProfileDetailView: View {
                 } footer: {
                     Text(footer).font(.footnote).foregroundStyle(.secondary)
                 }
+                if let saved = session, saved.sleeping {
+                    Section("Saved for restore") {
+                        Text("\(saved.urls.count) saved page\(saved.urls.count == 1 ? "" : "s"). Automatic saves pause until you finish restoring.")
+                        if isOpen {
+                            Text("Some pages may have redirected. Check the open tabs before marking them as restored.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            HStack {
+                                Button("Restore Missing Pages") { retryRestore(saved) }
+                                Spacer()
+                                Button("Mark as Restored") { finishRestore(saved) }
+                                    .help("Use after checking redirected pages or a window Chrome left open. Automatic snapshots can then resume.")
+                            }
+                            .disabled(busy)
+                        } else {
+                            Text("Switch to this profile to restore its pages.").foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 switch row.opens {
                 case .pages: pagesSection
                 case .lastSession: sessionSection
@@ -522,8 +538,48 @@ struct ProfileDetailView: View {
         }
         .frame(width: 500, height: 560)
         .onAppear {
-            sites = topSites(row.id)
             isOpen = openProfileDirs().contains(row.id)
+            reloadSession()
+        }
+    }
+
+    private func reloadSession() {
+        do { session = try SessionStore.shared.read()[row.id] }
+        catch { message = TabError.readFailed.message }
+    }
+
+    private func finishRestore(_ saved: SavedSession) {
+        do {
+            let complete = try SessionStore.shared.acknowledgeWake(dir: row.id, expected: saved)
+            message = complete ? "Marked as restored. Saved URLs kept." : "Saved session changed."
+            reloadSession()
+        } catch { message = "Couldn’t update the session file." }
+    }
+
+    private func retryRestore(_ saved: SavedSession) {
+        let dir = row.id
+        busy = true
+        message = nil
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let missing = try await saved.missing(from: readChromeTabs(for: dir))
+                guard row.id == dir, try SessionStore.shared.read()[dir] == saved else {
+                    reloadSession()
+                    return
+                }
+                if missing.isEmpty {
+                    finishRestore(saved)
+                } else if launchChromeProfile(dir: dir, urls: missing) {
+                    let restored = await verifyRestore(dir: dir, expected: saved)
+                    message = restored ? "Restored saved pages." : "Check for redirects. Saved pages kept."
+                    reloadSession()
+                } else {
+                    message = "Couldn’t open Chrome. Saved pages kept."
+                }
+            } catch {
+                message = ((error as? TabError) ?? .readFailed).message
+            }
         }
     }
 
@@ -547,15 +603,13 @@ struct ProfileDetailView: View {
             }
             HStack {
                 Button("Add Page") { row.pages.append("https://") }
-                Menu("Add Top Site") {
-                    ForEach(sites, id: \.self) { s in
-                        Button("\(String(s.title.prefix(40)))  ·  \(displayHost(s.url))") {
-                            if !row.pages.contains(s.url) { row.pages.append(s.url) }
+                Button("Add Top Site") { showingSites = true }
+                    .popover(isPresented: $showingSites) {
+                        TopSitePicker(dir: row.id) { site in
+                            if !row.pages.contains(site.url) { row.pages.append(site.url) }
+                            showingSites = false
                         }
                     }
-                }
-                .disabled(sites.isEmpty)
-                .fixedSize()
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
                 Button("Use Current Tabs") { useCurrentTabs() }
@@ -581,7 +635,7 @@ struct ProfileDetailView: View {
             HStack {
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
-                Button("Save Now") { saveNow() }.disabled(!isOpen || busy)
+                Button("Save Now") { saveNow() }.disabled(!isOpen || busy || session?.sleeping == true)
             }
         } header: {
             if let s = session {
@@ -592,20 +646,80 @@ struct ProfileDetailView: View {
         }
     }
 
-    private func readTabs(_ then: @escaping ([String]) -> Void) {
-        busy = true; message = nil
-        readChromeTabs { tabs, error in
-            busy = false
-            if let urls = tabs[row.id], !urls.isEmpty {
-                then(urls)
-            } else if error != nil {
-                message = "Allow ProfileSlide to control Google Chrome in System Settings › Privacy & Security › Automation."
-            } else {
-                message = "Couldn't find this profile's tabs."
+    private func readTabs(_ then: @escaping ([String]) throws -> Void) {
+        let dir = row.id
+        busy = true
+        message = nil
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let urls = try await readChromeTabs(for: dir)
+                guard row.id == dir else { return }
+                try then(urls)
+            } catch let error as TabError {
+                message = error.message
+            } catch SessionStore.Failure.pendingRestore {
+                message = "Previous sleep restore still pending. Saved tabs kept."
+            } catch {
+                message = "Couldn’t write the session file."
             }
         }
     }
 
-    private func useCurrentTabs() { readTabs { row.pages = $0 } }
-    private func saveNow() { readTabs { SessionStore.update([row.id: $0]); refresh += 1 } }
+    private func useCurrentTabs() {
+        readTabs { urls in
+            guard !urls.isEmpty else { message = "No pages to add."; return }
+            row.pages = urls
+        }
+    }
+
+    private func saveNow() {
+        readTabs { urls in
+            try SessionStore.shared.save([row.id: urls])
+            reloadSession()
+            message = "Saved \(urls.count) page\(urls.count == 1 ? "" : "s")."
+        }
+    }
+}
+
+private struct TopSitePicker: View {
+    let dir: String
+    let pick: (Site) -> Void
+    @State private var sites: [Site]?
+
+    var body: some View {
+        Group {
+            if let sites {
+                if sites.isEmpty {
+                    Text("No top sites available.").foregroundStyle(.secondary)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading) {
+                            ForEach(sites, id: \.self) { site in
+                                Button {
+                                    pick(site)
+                                } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(site.title).lineLimit(1)
+                                        Text(displayHost(site.url)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(4).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .frame(height: 280)
+                }
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .frame(width: 310).padding()
+        .task(id: dir) {
+            let id = dir
+            sites = await Task.detached { topSites(id) }.value
+        }
+    }
 }

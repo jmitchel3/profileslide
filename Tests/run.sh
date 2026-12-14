@@ -6,3 +6,6 @@ swiftc -module-cache-path build/tests/module-cache Sources/ScrollGesture.swift S
 build/tests/regressions
 swiftc -module-cache-path build/tests/module-cache Sources/PromptInput.swift Tests/PromptInput/main.swift -o build/tests/prompt-input
 build/tests/prompt-input
+swiftc -module-cache-path build/tests/module-cache Sources/Profiles.swift Sources/SessionStore.swift \
+    Sources/ChromeAutomation.swift Sources/TabTransactions.swift Tests/TabActions/main.swift -o build/tests/tab-actions
+build/tests/tab-actions

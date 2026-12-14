@@ -172,7 +172,7 @@ func writeDefaultConfig(_ profiles: [Profile]) {
     payload["profiles"] = list
     if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) {
         try? data.write(to: configURL, options: .atomic)
-        log("wrote default config to \(configURL.path)")
+        log("wrote default config")
     }
 }
 
@@ -236,7 +236,7 @@ func loadProfiles() -> [Profile] {
     }
     cachedOrderedProfiles = nil
     cachedProfilesMTime = mtime
-    log("profiles: " + cachedProfiles.map { "\($0.name) (\($0.dir))" }.joined(separator: ", "))
+    log("loaded \(cachedProfiles.count) Chrome profiles")
     return cachedProfiles
 }
 
@@ -299,6 +299,7 @@ final class PendingOpenController {
     private var before: [AXUIElement] = []
     private var referenceFrame: CGRect?
     private var showArrivalHUD = true
+    private var waking: SavedSession?
     private var timer: Timer?
 
     var activeDir: String? { tracker.activeDir() }
@@ -321,17 +322,20 @@ final class PendingOpenController {
             before = []
             referenceFrame = nil
             showArrivalHUD = true
+            waking = nil
         }
     }
 
-    func watch(target: Profile, in app: AXUIElement, excluding before: [AXUIElement],
-               referenceFrame: CGRect?, shouldFocus: Bool = true, showArrivalHUD: Bool = true) {
+    func watch(target: Profile, in app: AXUIElement?, excluding before: [AXUIElement],
+               referenceFrame: CGRect?, shouldFocus: Bool = true, showArrivalHUD: Bool = true,
+               waking: SavedSession? = nil) {
         clear()
         self.target = target
         self.app = app
         self.before = before
         self.referenceFrame = referenceFrame
         self.showArrivalHUD = showArrivalHUD
+        self.waking = waking
         tracker.begin(dir: target.dir, timeout: 8.0, shouldFocus: shouldFocus)
         timer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
             self?.checkNow()
@@ -339,14 +343,21 @@ final class PendingOpenController {
     }
 
     func checkNow() {
-        guard let entry = tracker.current, let app, let target else { return }
+        guard let entry = tracker.current, let target else { return }
         if Date() >= entry.deadline {
-            log("timed out waiting for window of \(target.name) (\(target.dir))")
+            log("timed out waiting for new Chrome window")
+            if showArrivalHUD, entry.shouldFocus {
+                SwitchHUD.shared.show(profile: target, profiles: orderedProfiles(), openDirs: openProfileDirs(),
+                                      subtitle: waking == nil ? "Couldn’t confirm the new window." : "Restore unconfirmed. Saved tabs kept.",
+                                      over: referenceFrame, isError: true)
+            }
             clear()
             return
         }
+        guard let app = app ?? chromeApp().map(chromeAX) else { return }
         let matches = profileWindows(app, for: entry.dir, excluding: before)
-        guard let w = matches.first ?? profileWindows(app, for: entry.dir).first else { return }
+        guard let w = matches.first else { return }
+        if let waking { confirmWake(of: target, expected: waking) }
 
         let elapsedMs = Int(Date().timeIntervalSince(entry.startedAt) * 1000)
         let shouldFocus = entry.shouldFocus
@@ -371,7 +382,7 @@ final class PendingOpenController {
             MenuBarController.shared.updateButton(focusedProfile: target)
         }
         overlay?.refresh()
-        log("opened -> \(target.name) in \(elapsedMs)ms")
+        log("profile window appeared in \(elapsedMs)ms")
     }
 }
 
@@ -433,7 +444,7 @@ func openViaChromeProfilesMenu(_ target: Profile, in app: AXUIElement, allProfil
 /// overhead, Dock bounce, or focus flicker.
 @discardableResult
 func launchChromeProfile(dir: String, urls: [String] = [], chrome: NSRunningApplication? = chromeApp(),
-                         onFailure: (() -> Void)? = nil) -> Bool {
+                         onExit: (@MainActor @Sendable (Bool) -> Void)? = nil) -> Bool {
     let p = Process()
     if let chrome, let execURL = chrome.executableURL {
         p.executableURL = execURL
@@ -443,33 +454,28 @@ func launchChromeProfile(dir: String, urls: [String] = [], chrome: NSRunningAppl
         p.arguments = ["-b", chromeBundleID, "--args", "--profile-directory=\(dir)"] + urls
     }
     p.standardOutput = FileHandle.nullDevice
-    let errPipe = Pipe()
-    p.standardError = errPipe
+    p.standardError = FileHandle.nullDevice
     p.terminationHandler = { proc in
-        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-        try? errPipe.fileHandleForReading.close()
-        if proc.terminationStatus != 0 {
-            let errText = String(data: errData, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            log("chrome launch exited \(proc.terminationStatus) for \(dir): \(errText)")
-            if let onFailure {
-                DispatchQueue.main.async(execute: onFailure)
-            }
+        let status = proc.terminationStatus
+        DispatchQueue.main.async {
+            if status != 0 { log("Chrome launcher exited with status \(status)") }
+            onExit?(status == 0)
         }
     }
     do {
         try p.run()
         return true
     } catch {
-        log("could not launch Chrome for \(dir): \(error)")
-        onFailure?()
+        log("could not launch Chrome")
         return false
     }
 }
 
 func activateProfile(_ target: Profile, ifClosed: ClosedProfileAction = .open, allowLaunchChrome: Bool = false) {
     guard let chrome = chromeApp() else {
-        if allowLaunchChrome { openProfileWindow(target) }
+        if allowLaunchChrome && !pendingOpen.shouldSuppressDuplicateOpen(for: target.dir, hasExistingWindow: false) {
+            openProfileWindow(target)
+        }
         return
     }
     let app = chromeAX(chrome)
@@ -479,7 +485,7 @@ func activateProfile(_ target: Profile, ifClosed: ClosedProfileAction = .open, a
     // Windows come front-to-back, so the first match is the most recently used.
     let matches = profileWindows(app, for: target.dir)
     if pendingOpen.shouldSuppressDuplicateOpen(for: target.dir, hasExistingWindow: !matches.isEmpty) {
-        log("already opening \(target.name); ignoring duplicate open")
+        log("ignored duplicate open")
         let visibleProfiles = orderedProfiles()
         var openDirs = openProfileDirs()
         openDirs.insert(target.dir)
@@ -525,7 +531,7 @@ func activateProfile(_ target: Profile, ifClosed: ClosedProfileAction = .open, a
     AXUIElementPerformAction(w, kAXRaiseAction as CFString)
     chrome.activate()
     performSwitchHaptic()
-    log("switched -> \(target.name)")
+    log("switched profile")
 
     let visibleProfiles = orderedProfiles()
     var openDirs = WindowProfiles(app: app, focused: w, profiles: orderedProfiles(includeHidden: true)).openDirs
@@ -533,12 +539,6 @@ func activateProfile(_ target: Profile, ifClosed: ClosedProfileAction = .open, a
     SwitchHUD.shared.show(profile: target, profiles: visibleProfiles, openDirs: openDirs, over: hudFrame)
     overlay?.flash(name: target.name)
     MenuBarController.shared.updateButton(focusedProfile: target)
-}
-
-func alignNewWindow(in app: AXUIElement, for target: Profile, excluding before: [AXUIElement],
-                    to ref: CGRect?, showArrivalHUD: Bool = true) {
-    pendingOpen.watch(target: target, in: app, excluding: before, referenceFrame: ref,
-                      shouldFocus: true, showArrivalHUD: showArrivalHUD)
 }
 
 /// Opens a window for a profile with none, then aligns and focuses it.
@@ -551,11 +551,16 @@ func openProfileWindow(_ target: Profile) {
     let alignTarget = (preferences().syncWindowFrame && !sourceFullscreen) ? sourceFrame : nil
     let allProfiles = orderedProfiles(includeHidden: true)
     let before = app.map(standardWindows) ?? []
-    let urls = launchURLs(for: target)
-
-    if let app {
-        pendingOpen.watch(target: target, in: app, excluding: before, referenceFrame: alignTarget, shouldFocus: true)
+    let plan: LaunchPlan
+    do {
+        plan = try LaunchPlan(profile: target, saved: SessionStore.shared.read()[target.dir])
+    } catch {
+        SwitchHUD.shared.show(profile: target, profiles: allProfiles, openDirs: openProfileDirs(),
+                              subtitle: "Couldn’t read saved tabs.", over: sourceFrame, isError: true)
+        return
     }
+    let urls = plan.urls
+    pendingOpen.watch(target: target, in: app, excluding: before, referenceFrame: alignTarget, waking: plan.waking)
 
     var openedViaMenu = false
     if let app, urls.isEmpty {
@@ -563,14 +568,20 @@ func openProfileWindow(_ target: Profile) {
     }
     if !openedViaMenu {
         if !urls.isEmpty { log("  with \(urls.count) tab(s) (\(target.settings.opens.rawValue))") }
-        let ok = launchChromeProfile(dir: target.dir, urls: urls, chrome: chrome) {
-            pendingOpen.clear(ifDir: target.dir)
+        let dir = target.dir
+        let ok = launchChromeProfile(dir: dir, urls: urls, chrome: chrome) { success in
+            if !success { pendingOpen.clear(ifDir: dir) }
         }
-        guard ok else { return }
+        guard ok else {
+            pendingOpen.clear(ifDir: dir)
+            SwitchHUD.shared.show(profile: target, profiles: allProfiles, openDirs: openProfileDirs(),
+                                  subtitle: "Chrome couldn’t start. Saved tabs kept.", over: sourceFrame, isError: true)
+            return
+        }
     }
 
     performSwitchHaptic()
-    log("opening window for \(target.name) (\(target.dir)) via \(openedViaMenu ? "Profiles menu" : (chrome != nil ? "Chrome executable" : "open"))")
+    log("opening window via \(openedViaMenu ? "Profiles menu" : (chrome != nil ? "Chrome executable" : "open"))")
 
     let visibleProfiles = allProfiles.filter { !$0.settings.hidden }
     var openDirs = Set(before.compactMap { w in
@@ -613,7 +624,6 @@ func isOverSidebar(_ p: CGPoint, chromePid: pid_t) -> Bool {
     let roles = chain.compactMap(role)
     if roles.contains("AXWebArea") || roles.contains("AXTextField") { return false }
     let yes = chain.contains { isTabStrip($0, windowFrame: wf) || containsTabStrip($0, at: p, windowFrame: wf) }
-    log("hit-test \(Int(p.x)),\(Int(p.y)) -> \(yes ? "sidebar" : "not sidebar")")
     return yes
 }
 

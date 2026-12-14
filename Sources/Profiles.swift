@@ -329,64 +329,6 @@ func shouldSyncWindowFrame(source: CGRect, target: CGRect, screens: [CGRect],
     return sourceScreen == targetScreen
 }
 
-// MARK: Tab Window Matching
-
-struct AXWindowDescriptor {
-    let dir: String?
-    let frame: CGRect
-    let title: String
-}
-
-struct ScriptWindowDescriptor {
-    let frame: CGRect
-    let activeTitle: String
-    let urls: [String]
-}
-
-/// Matches AppleScript Chrome windows to AX profile directories even when multiple
-/// profiles share identical window frames (as in Unified Window Mode).
-func matchTabWindows(axWindows: [AXWindowDescriptor], scriptWindows: [ScriptWindowDescriptor]) -> [String: [String]] {
-    var result: [String: [String]] = [:]
-    var usedAXIndices = Set<Int>()
-
-    for sw in scriptWindows {
-        let sameFrameIndices = axWindows.indices.filter { idx in
-            guard !usedAXIndices.contains(idx) else { return false }
-            let f = axWindows[idx].frame
-            return abs(f.minX - sw.frame.minX) < 3 && abs(f.minY - sw.frame.minY) < 3 &&
-                   abs(f.width - sw.frame.width) < 3 && abs(f.height - sw.frame.height) < 3
-        }
-        guard !sameFrameIndices.isEmpty else { continue }
-
-        let matchedIndex: Int?
-        if sameFrameIndices.count == 1 {
-            matchedIndex = sameFrameIndices[0]
-        } else {
-            let titlePrefix = sw.activeTitle + " - Google Chrome"
-            let exactTitle = sameFrameIndices.filter { axWindows[$0].title.hasPrefix(titlePrefix) }
-            if exactTitle.count == 1 {
-                matchedIndex = exactTitle[0]
-            } else if !exactTitle.isEmpty {
-                // Multiple same-frame windows with identical active tab title: both AX and
-                // AppleScript list windows front-to-back, so take the frontmost unmatched match.
-                matchedIndex = exactTitle[0]
-            } else {
-                // Fallback to frontmost unmatched window sharing the exact same frame.
-                matchedIndex = sameFrameIndices[0]
-            }
-        }
-
-        guard let idx = matchedIndex else { continue }
-        usedAXIndices.insert(idx)
-        guard let dir = axWindows[idx].dir else { continue }
-        let urls = sw.urls.filter { !$0.isEmpty && !$0.hasPrefix("chrome://newtab") }
-        if !urls.isEmpty {
-            result[dir, default: []].append(contentsOf: urls)
-        }
-    }
-    return result
-}
-
 struct ChromeCandidate {
     let regular: Bool
     let active: Bool

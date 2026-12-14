@@ -69,7 +69,7 @@ final class OpenPrompt {
             ctx.duration = 0.16
             panel.animator().alphaValue = 1
         }
-        log("asked to open \(p.name)")
+        log("showed open profile prompt")
 
         autoHide?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }

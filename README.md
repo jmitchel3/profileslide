@@ -44,9 +44,24 @@ Arc-style space switching for Google Chrome on macOS. Swipe sideways with two fi
 - An emoji per profile, custom order, swipe sensitivity & reverse direction, and hide profiles you don't use.
 - Per profile, choose what it opens with when it has no window: a new tab, its last session, or a fixed list of pages (fill it from the current tabs or the profile's top sites). Sleeping a profile saves its tabs for a one-time restore the next time you wake it.
 
+## Saving, sleeping and moving tabs
+
+**Sleep** saves the profile’s URLs before closing the captured windows. If Chrome denies access, the file cannot be saved, or the app cannot tell identically positioned windows apart, the originals stay open. Try changing the active tab or moving one window. A profile with only blank New Tab pages stays open.
+
+Switch to a sleeping profile to restore its pages. ProfileSlide checks the URLs in Chrome before clearing the pending restore, including repeated pages. If a window remained open or a page redirected, go to the profile in **Settings → Restore Missing Pages**. After checking redirected pages yourself, you can choose **Mark as Restored** to resume automatic snapshots.
+
+**Move** opens a URL in the other profile. It closes the source only after verifying a new destination tab and rechecking the original. Locked tabs and moves started with Chrome in the background leave the original open. If Chrome redirects the new page or verification fails, check both profiles before retrying.
+
+These features transfer URLs only. Save unfinished work first. Form data, navigation history, window layout, active selection, pinned state and tab groups are outside the saved session. With **Last Session**, a successful snapshot of only New Tab pages clears the old list.
+
 ## Privacy
 
-Everything stays on your Mac; the app makes no network requests. It reads Chrome window titles (Accessibility) to tell profiles apart, a profile's Top Sites and History databases only when you pick from "Add Top Site", and tab URLs (through Chrome's AppleScript, which asks for Automation permission) only when a profile uses Last Session or you press Use Current Tabs / Save Now. Saved sessions live in `~/Library/Application Support/ProfileSlide/sessions.json`.
+ProfileSlide stores its data locally and makes no network requests of its own. Opening a URL in Chrome loads that page in the selected profile.
+
+- **Accessibility** lets ProfileSlide read Chrome’s window titles and tab controls, position the dots, and focus windows. A system-wide event tap checks scroll, mouse and keyboard events for gestures, shortcuts and tab locks. Typed text filters profiles while the Quick Switcher is visible.
+- **Automation** lets ProfileSlide ask Chrome for window metadata and read tabs for Last Session, Save Now, Use Current Tabs, Sleep, restore verification and Move. Move checks both profiles. Sleep and Move can also ask Chrome to close verified windows or tabs. The app skips Incognito windows when requesting tabs.
+- Profile names and theme colors come from Chrome’s Local State and Preferences files. Choosing **Add Top Site** reads that profile’s Top Sites and History databases.
+- Under `~/Library/Application Support/ProfileSlide/`, `config.json` stores preferences and fixed pages. `sessions.json` stores full URLs, save times and restore status. URLs remain after a restore and can include private paths and query strings. Routine logs omit profile names, page titles, URLs, pointer coordinates and typed queries.
 
 ## Requirements
 
@@ -97,7 +112,7 @@ Logs: `~/Library/Logs/ProfileSlide/poc.log`.
 
 ## How it works
 
-- A session event tap watches scroll gestures. It only acts when Chrome is frontmost and the gesture starts over Chrome's vertical tab strip, which Chrome exposes to the Accessibility API as a tall `AXTabGroup`. Its live frame is used, so resizing the sidebar just works.
+- The event tap switches profiles by swipe when Chrome is frontmost and the gesture starts over Chrome's vertical tab strip, which Chrome exposes to the Accessibility API as a tall `AXTabGroup`. Its live frame is used, so resizing the sidebar just works.
 - Chrome suffixes window titles with the profile name when more than one profile exists. That maps windows to profiles listed in Chrome's `Local State` file.
 - Profile colors come from each profile's theme in its `Preferences` file.
 - The dots are a borderless, non-activating panel positioned over the bottom of the sidebar.

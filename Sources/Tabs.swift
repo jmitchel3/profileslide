@@ -1,364 +1,285 @@
-// What a profile opens with when the app opens it (no window yet):
-//   newTab      Chrome's normal behaviour
-//   lastSession the tabs it had the last time it was open (snapshotted while open)
-//   pages       a fixed list of URLs
-// Also supports Move Current Tab to Profile and Sleep Profile (Save & Close).
-// Tab URLs are read through Chrome's AppleScript interface (Automation permission).
-
 import Cocoa
-import SQLite3
 
-let appSupportDir = FileManager.default.homeDirectoryForCurrentUser
-    .appendingPathComponent("Library/Application Support/ProfileSlide")
-let sessionsURL = appSupportDir.appendingPathComponent("sessions.json")
+/// Keep Accessibility elements on the main thread. Apple events use immutable
+/// descriptions and the PID of the same running application on a serial actor.
+private struct ChromeWindows {
+    let chrome: NSRunningApplication
+    let app: AXUIElement
+    let focused: AXUIElement?
+    let wasActive: Bool
+    let elements: [AXUIElement]
+    let descriptions: [AXWindowDescriptor]
 
-// MARK: Session snapshots
+    init(_ chrome: NSRunningApplication) throws {
+        guard !chrome.isTerminated else { throw TabError.unavailable }
+        self.chrome = chrome
+        wasActive = chrome.isActive
+        app = chromeAX(chrome)
+        focused = element(app, kAXFocusedWindowAttribute)
+        let profiles = loadProfiles()
+        guard let windows = attr(app, kAXWindowsAttribute) as? [AXUIElement] else { throw TabError.unavailable }
+        var elements: [AXUIElement] = []
+        var descriptions: [AXWindowDescriptor] = []
+        for w in windows {
+            guard let subrole = str(w, kAXSubroleAttribute) else { throw TabError.incomplete }
+            guard subrole == kAXStandardWindowSubrole else { continue }
+            guard let title = str(w, kAXTitleAttribute), let rect = frame(w) else { throw TabError.incomplete }
+            elements.append(w)
+            descriptions.append(AXWindowDescriptor(dir: profileDir(forWindowTitle: title, profiles),
+                                                   frame: rect, title: title))
+        }
+        self.elements = elements
+        self.descriptions = descriptions
+    }
 
-struct SavedSession {
-    let urls: [String]
-    let savedAt: Date
-    var sleeping: Bool = false
-}
+    func index(of window: AXUIElement) -> Int? { elements.firstIndex { CFEqual(window, $0) } }
 
-enum SessionStore {
-    static func load() -> [String: SavedSession] {
-        guard let data = try? Data(contentsOf: sessionsURL),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] else { return [:] }
-        return json.compactMapValues { d in
-            guard let urls = d["urls"] as? [String], let t = d["savedAt"] as? Double else { return nil }
-            let sleeping = d["sleeping"] as? Bool ?? false
-            return SavedSession(urls: urls, savedAt: Date(timeIntervalSince1970: t), sleeping: sleeping)
+    func unchanged(in latest: ChromeWindows, for dir: String) -> Bool {
+        let original = descriptions.indices.filter { descriptions[$0].dir == dir }
+        guard original.count == latest.descriptions.filter({ $0.dir == dir }).count else { return false }
+        return original.allSatisfy { index in
+            guard let updated = latest.index(of: elements[index]) else { return false }
+            return latest.descriptions[updated] == descriptions[index]
         }
     }
 
-    private static func persist(_ all: [String: SavedSession]) {
-        let json = all.mapValues {
-            [
-                "urls": $0.urls,
-                "savedAt": $0.savedAt.timeIntervalSince1970,
-                "sleeping": $0.sleeping,
-            ] as [String: Any]
+    func capture(dir: String) async throws -> ProfileCapture {
+        let ax = descriptions
+        let capture = try await ChromeAutomation.shared.run(pid: chrome.processIdentifier) { browser in
+            let map = try WindowMap(ax: ax, windows: browser.windows())
+            return try ProfileCapture(dir: dir, map: map, from: browser)
         }
-        try? FileManager.default.createDirectory(at: appSupportDir, withIntermediateDirectories: true)
-        if let data = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) {
-            try? data.write(to: sessionsURL, options: .atomic)
-        }
-    }
-
-    /// Replaces the snapshots of the given profiles; others are kept.
-    static func update(_ tabs: [String: [String]], sleeping: Bool = false) {
-        var all = load()
-        for (dir, urls) in tabs where !urls.isEmpty {
-            all[dir] = SavedSession(urls: urls, savedAt: Date(), sleeping: sleeping)
-        }
-        persist(all)
-    }
-
-    /// Clears the one-time sleeping restore flag after waking a sleeping profile.
-    static func clearSleeping(for dir: String) {
-        var all = load()
-        guard var existing = all[dir], existing.sleeping else { return }
-        existing.sleeping = false
-        all[dir] = existing
-        persist(all)
+        guard try unchanged(in: ChromeWindows(chrome), for: dir) else { throw TabError.changed }
+        return capture
     }
 }
 
-// MARK: Reading tabs from Chrome
+func readChromeTabs(for dir: String) async throws -> [String] {
+    guard let chrome = chromeApp() else { throw TabError.unavailable }
+    return try await ChromeWindows(chrome).capture(dir: dir).urls
+}
 
-let tabQueue = DispatchQueue(label: "chrome-tabs")
-
-/// Tab URLs of every open profile, keyed by profile directory. Calls back on the main queue;
-/// `error` is set when Chrome can't be asked (usually missing Automation permission).
-func readChromeTabs(_ done: @escaping (_ tabs: [String: [String]], _ error: String?) -> Void) {
-    guard let chrome = chromeApp() else { done([:], nil); return }
-    // AX windows give the profile (title suffix) and frame; AppleScript windows give tab URLs.
-    // Matched via `matchTabWindows` (frame + active-tab title + z-order fallback).
-    let profiles = loadProfiles()
-    let axWindows: [AXWindowDescriptor] = standardWindows(chromeAX(chrome)).compactMap { w in
-        let title = str(w, kAXTitleAttribute) ?? ""
-        guard let f = frame(w) else { return nil }
-        return AXWindowDescriptor(dir: profileDir(forWindowTitle: title, profiles), frame: f, title: title)
+func verifyRestore(dir: String, expected: SavedSession) async -> Bool {
+    // Chrome may create the window before all of its tabs arrive.
+    for _ in 0..<8 {
+        if let urls = try? await readChromeTabs(for: dir), expected.restored(in: urls) {
+            return (try? SessionStore.shared.acknowledgeWake(dir: dir, expected: expected)) == true
+        }
+        do { try await Task.sleep(for: .milliseconds(300)) } catch { return false }
     }
-    let script = """
-    tell application id "com.google.Chrome"
-        set out to ""
-        repeat with w in windows
-            if mode of w is "normal" then
-                set b to bounds of w
-                set out to out & "W" & tab & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b) & tab & (title of active tab of w) & linefeed
-                repeat with t in tabs of w
-                    set out to out & "T" & tab & (URL of t) & linefeed
-                end repeat
-            end if
-        end repeat
-        return out
-    end tell
-    """
-    tabQueue.async {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        p.arguments = ["-e", script]
-        let out = Pipe(), err = Pipe()
-        p.standardOutput = out; p.standardError = err
-        do { try p.run() } catch { DispatchQueue.main.async { done([:], "\(error)") }; return }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        let errText = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        p.waitUntilExit()
-        guard p.terminationStatus == 0 else {
-            log("reading Chrome tabs failed: \(errText.trimmingCharacters(in: .whitespacesAndNewlines))")
-            DispatchQueue.main.async { done([:], errText) }
-            return
-        }
-        var scriptWindows: [ScriptWindowDescriptor] = []
-        var currentFrame: CGRect?
-        var currentTitle = ""
-        var currentURLs: [String] = []
-        func flush() {
-            if let f = currentFrame {
-                scriptWindows.append(ScriptWindowDescriptor(frame: f, activeTitle: currentTitle, urls: currentURLs))
-            }
-            currentFrame = nil; currentTitle = ""; currentURLs = []
-        }
-        for line in (String(data: data, encoding: .utf8) ?? "").split(separator: "\n") {
-            let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
-            if parts.first == "W", parts.count >= 2 {
-                flush()
-                let n = parts[1].split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-                guard n.count == 4 else { continue }
-                currentFrame = CGRect(x: n[0], y: n[1], width: n[2] - n[0], height: n[3] - n[1])
-                currentTitle = parts.count > 2 ? parts[2] : ""
-            } else if parts.first == "T", parts.count >= 2, currentFrame != nil {
-                currentURLs.append(parts[1])
-            }
-        }
-        flush()
-        let result = matchTabWindows(axWindows: axWindows, scriptWindows: scriptWindows)
-        DispatchQueue.main.async { done(result, nil) }
+    return false
+}
+
+func confirmWake(of profile: Profile, expected: SavedSession) {
+    Task { @MainActor in
+        guard !(await verifyRestore(dir: profile.dir, expected: expected)),
+              (try? SessionStore.shared.read()[profile.dir]) == expected else { return }
+        showTabResult(profile, "Restore unconfirmed. Retry in Settings.", over: nil, error: true)
     }
 }
 
-/// Saves the open profiles' tabs, for profiles set to reopen their last session.
+private var snapshotInProgress = false
+private var tabActionInProgress = false
+
+/// Never write a partial profile or let an older timer overwrite a sleep restore.
 func snapshotSessionsIfNeeded() {
-    let dirs = Set(orderedProfiles(includeHidden: true).filter { $0.settings.opens == .lastSession }.map(\.dir))
+    guard !snapshotInProgress, !tabActionInProgress, let chrome = chromeApp() else { return }
+    let dirs = orderedProfiles(includeHidden: true).filter { $0.settings.opens == .lastSession }.map(\.dir)
     guard !dirs.isEmpty else { return }
-    readChromeTabs { tabs, _ in
-        let wanted = tabs.filter { dirs.contains($0.key) }
-        if !wanted.isEmpty { SessionStore.update(wanted) }
+    snapshotInProgress = true
+    Task { @MainActor in
+        defer { snapshotInProgress = false }
+        guard let before = try? ChromeWindows(chrome) else { return }
+        let ax = before.descriptions
+        guard let tabs = try? await ChromeAutomation.shared.run(pid: chrome.processIdentifier, { browser in
+            let map = try WindowMap(ax: ax, windows: browser.windows())
+            var result = [String: [String]]()
+            for dir in dirs {
+                result[dir] = try? ProfileCapture(dir: dir, map: map, from: browser).urls
+            }
+            return result
+        }), !tabActionInProgress, let current = try? ChromeWindows(chrome) else { return }
+        for (dir, urls) in tabs where before.unchanged(in: current, for: dir) {
+            do { try SessionStore.shared.save([dir: urls]) }
+            catch SessionStore.Failure.pendingRestore { continue }
+            catch { log("could not save automatic snapshot") }
+        }
     }
 }
 
-var sessionTimer: Timer?
+private var sessionTimer: Timer?
 
-/// While Chrome is frontmost, snapshot every 30 s (only does work if a profile uses Last Session).
 func startSessionSnapshots() {
-    let nc = NSWorkspace.shared.notificationCenter
     func sync() {
         if chromeApp()?.isActive == true {
             if sessionTimer == nil {
-                sessionTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in snapshotSessionsIfNeeded() }
+                sessionTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
+                    snapshotSessionsIfNeeded()
+                }
             }
         } else if sessionTimer != nil {
-            sessionTimer?.invalidate(); sessionTimer = nil
-            snapshotSessionsIfNeeded() // leaving Chrome: save once more
+            sessionTimer?.invalidate()
+            sessionTimer = nil
+            snapshotSessionsIfNeeded()
         }
     }
-    nc.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in sync() }
+    NSWorkspace.shared.notificationCenter.addObserver(
+        forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+    ) { _ in sync() }
     sync()
 }
 
-// MARK: Move Current Tab & Sleep Profile
+private func showTabResult(_ target: Profile, _ message: String, over rect: CGRect?, error: Bool = false) {
+    SwitchHUD.shared.show(profile: target, profiles: orderedProfiles(), openDirs: openProfileDirs(),
+                          subtitle: message, over: rect, isError: error)
+    if !error { performSwitchHaptic() }
+    overlay?.refresh()
+    MenuBarController.shared.updateButton()
+}
 
-/// Moves the frontmost Chrome window's active tab to `target` profile and closes the source tab.
+private func performTabAction(_ target: Profile,
+                              _ action: @escaping @MainActor (ChromeWindows) async throws -> String) {
+    guard let chrome = chromeApp() else {
+        showTabResult(target, TabError.unavailable.message, over: nil, error: true)
+        return
+    }
+    let rect = element(chromeAX(chrome), kAXFocusedWindowAttribute).flatMap(frame)
+    guard !tabActionInProgress else {
+        showTabResult(target, "Another tab action is still in progress.", over: rect, error: true)
+        return
+    }
+    let before: ChromeWindows
+    do { before = try ChromeWindows(chrome) }
+    catch {
+        showTabResult(target, ((error as? TabError) ?? .unavailable).message, over: rect, error: true)
+        return
+    }
+    tabActionInProgress = true
+    Task { @MainActor in
+        defer { tabActionInProgress = false }
+        do {
+            let message = try await action(before)
+            showTabResult(target, message, over: rect)
+        } catch {
+            let problem = (error as? TabError) ?? .unavailable
+            log("tab action failed: \(problem)")
+            showTabResult(target, problem.message, over: rect, error: true)
+        }
+    }
+}
+
+func sleepProfile(_ target: Profile) {
+    performTabAction(target) { before in
+        let saved = try await before.capture(dir: target.dir)
+        let pid = before.chrome.processIdentifier
+        try await ChromeAutomation.shared.run(pid: pid) { browser in
+            try saved.sleep(in: browser, store: .shared)
+        }
+        for _ in 0..<12 {
+            try await Task.sleep(for: .milliseconds(100))
+            guard let closed = try? await ChromeAutomation.shared.run(pid: pid, { try saved.allClosed(in: $0) })
+            else { throw TabError.notClosed }
+            if closed { return "Saved tabs and closed \(saved.captures.count == 1 ? "window" : "windows")" }
+        }
+        throw TabError.notClosed
+    }
+}
+
+// A successful Process.run only means the launcher started. Wait for the
+// handoff to finish and for a new, matching destination tab to be observed.
+@MainActor
+private final class Handoff {
+    var succeeded: Bool?
+}
+
 func moveCurrentTab(to target: Profile) {
-    guard let chrome = chromeApp() else { return }
-    let app = chromeAX(chrome)
-    let sourceWindowFrame = element(app, kAXFocusedWindowAttribute).flatMap(frame)
-    let lockedSourceKind = focusedLockedTabKind()
-
-    let script = """
-    tell application id "com.google.Chrome"
-        if (count of windows) is 0 then return ""
-        set w to front window
-        if mode of w is not "normal" then return ""
-        set wid to id of w
-        set t to active tab of w
-        set u to URL of t
-        return (wid as text) & tab & u
-    end tell
-    """
-    tabQueue.async {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        p.arguments = ["-e", script]
-        let out = Pipe(), err = Pipe()
-        p.standardOutput = out; p.standardError = err
-        do { try p.run() } catch { log("move tab read failed: \(error)"); return }
-        let output = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let errText = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        p.waitUntilExit()
-        guard p.terminationStatus == 0 else {
-            log("move tab failed: \(errText.trimmingCharacters(in: .whitespacesAndNewlines))")
-            DispatchQueue.main.async {
-                SwitchHUD.shared.show(profile: target, profiles: orderedProfiles(), openDirs: openProfileDirs(),
-                                      subtitle: "Allow Chrome Automation in Privacy Settings", over: sourceWindowFrame)
-            }
-            return
+    performTabAction(target) { before in
+        let chrome = before.chrome
+        let pid = chrome.processIdentifier
+        guard let source = before.focused,
+              let index = before.index(of: source), let sourceDir = before.descriptions[index].dir else {
+            throw TabError.incomplete
         }
-        let parts = output.split(separator: "\t", maxSplits: 1).map(String.init)
-        guard parts.count == 2, let wid = Int(parts[0]) else { return }
-        let url = parts[1]
-        guard !url.isEmpty, !url.hasPrefix("chrome://newtab") else {
-            DispatchQueue.main.async {
-                SwitchHUD.shared.show(profile: target, profiles: orderedProfiles(), openDirs: openProfileDirs(),
-                                      subtitle: "No movable tab active", over: sourceWindowFrame)
-            }
-            return
+        let active = before.wasActive && chrome.isActive
+        let unlocked = active && canCloseForMove(in: source)
+        let ax = before.descriptions
+        let dir = target.dir
+        let move = try await ChromeAutomation.shared.run(pid: pid) { browser in
+            let map = try WindowMap(ax: ax, windows: browser.windows())
+            return try TabMove(map: map, sourceIndex: index, target: dir, from: browser,
+                               chromeActive: active, unlocked: unlocked)
+        }
+        let current = try ChromeWindows(chrome)
+        guard before.unchanged(in: current, for: sourceDir), before.unchanged(in: current, for: dir),
+              let focused = element(before.app, kAXFocusedWindowAttribute), CFEqual(source, focused) else {
+            throw TabError.changed
         }
 
-        // Open the URL in the target profile (Chrome opens a new tab in its existing window, or a new window if closed).
-        DispatchQueue.main.async {
-            let existingWindows = profileWindows(app, for: target.dir)
-            let beforeAll = standardWindows(app)
-            let sourceFullscreen = element(app, kAXFocusedWindowAttribute).map(isFullscreen) ?? false
-            let alignTarget = (preferences().syncWindowFrame && !sourceFullscreen) ? sourceWindowFrame : nil
-            if existingWindows.isEmpty {
-                alignNewWindow(in: app, for: target, excluding: beforeAll, to: alignTarget, showArrivalHUD: false)
-            }
-            guard launchChromeProfile(dir: target.dir, urls: [url], chrome: chrome, onFailure: {
-                pendingOpen.clear(ifDir: target.dir)
-            }) else { return }
+        let handoff = Handoff()
+        var urls = [move.source.url]
+        if move.targetWindows.isEmpty {
+            let saved: SavedSession?
+            do { saved = try SessionStore.shared.read()[dir] }
+            catch { throw TabError.readFailed }
+            let waking = saved?.sleeping == true ? saved : nil
+            if let waking { urls += waking.missing(from: urls) }
+            let ref = preferences().syncWindowFrame && !isFullscreen(source) ? frame(source) : nil
+            pendingOpen.watch(target: target, in: before.app, excluding: before.elements,
+                              referenceFrame: ref, showArrivalHUD: false, waking: waking)
+        }
+        guard launchChromeProfile(dir: dir, urls: urls, chrome: chrome,
+                                  onExit: { handoff.succeeded = $0 }) else {
+            if move.targetWindows.isEmpty { pendingOpen.clear(ifDir: dir) }
+            throw TabError.unconfirmed
+        }
 
-            let keepLockedSource = lockedSourceKind != nil
-            if !keepLockedSource {
-                // Close the exact source tab in the source window by window ID and matching active URL.
-                let closeScript = """
-                tell application id "com.google.Chrome"
-                    repeat with w in windows
-                        if (id of w) is \(wid) then
-                            if (URL of active tab of w) is "\(url.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))" then
-                                close active tab of w
-                            end if
-                            exit repeat
-                        end if
-                    end repeat
-                end tell
-                """
-                tabQueue.asyncAfter(deadline: .now() + 0.12) {
-                    let closer = Process()
-                    closer.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                    closer.arguments = ["-e", closeScript]
-                    try? closer.run()
-                    closer.waitUntilExit()
+        let deadline = ContinuousClock.now + .seconds(8)
+        var receipt: MoveReceipt?
+        while ContinuousClock.now < deadline, handoff.succeeded != false, !chrome.isTerminated {
+            try await Task.sleep(for: .milliseconds(150))
+            guard let success = handoff.succeeded, success, let current = try? ChromeWindows(chrome) else { continue }
+            var existing: [AXWindowDescriptor] = []
+            var new: [AXWindowDescriptor] = []
+            for (i, window) in current.elements.enumerated() {
+                if let previous = before.index(of: window) {
+                    if before.descriptions[previous].dir == dir && current.descriptions[i].dir == dir {
+                        existing.append(current.descriptions[i])
+                    }
+                } else {
+                    new.append(current.descriptions[i])
                 }
             }
-
-            performSwitchHaptic()
-            let lockedLabel = lockedSourceKind == .tabGroup ? "group tab" : "pinned tab"
-            log("\(keepLockedSource ? "copied \(lockedLabel)" : "moved tab") \(displayHost(url)) -> \(target.name)")
-            let visible = orderedProfiles()
-            var openDirs = openProfileDirs()
-            openDirs.insert(target.dir)
-            let subtitle = keepLockedSource
-                ? "Opened \(displayHost(url)) · \(lockedLabel) kept"
-                : "Moved \(displayHost(url))"
-            SwitchHUD.shared.show(profile: target, profiles: visible, openDirs: openDirs,
-                                  subtitle: subtitle, over: sourceWindowFrame)
-            overlay?.flash(name: "\(keepLockedSource ? "Copied" : "Moved") to \(target.name)")
-        }
-    }
-}
-
-/// Saves `target`'s open tabs (for one-time wake restore) and closes its Chrome window(s) to free memory.
-func sleepProfile(_ target: Profile) {
-    guard let chrome = chromeApp() else { return }
-    let app = chromeAX(chrome)
-    let sourceWindowFrame = element(app, kAXFocusedWindowAttribute).flatMap(frame)
-
-    let closeTargetWindows = {
-        let windows = profileWindows(app, for: target.dir)
-        guard !windows.isEmpty else { return }
-        for w in windows {
-            if let closeBtn = element(w, kAXCloseButtonAttribute) {
-                AXUIElementPerformAction(closeBtn, kAXPressAction as CFString)
+            receipt = try? await ChromeAutomation.shared.run(pid: pid) { [existing, new] browser in
+                try move.receipt(in: browser, existingTargets: existing, newWindows: new, launchSucceeded: success)
             }
+            if receipt != nil { break }
         }
-        performSwitchHaptic()
-        log("slept profile \(target.name) (\(windows.count) window(s))")
-        var openDirs = openProfileDirs()
-        openDirs.remove(target.dir)
-        SwitchHUD.shared.show(profile: target, profiles: orderedProfiles(), openDirs: openDirs,
-                              subtitle: "Saved tabs & closed window", over: sourceWindowFrame)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            overlay?.refresh()
-            MenuBarController.shared.updateButton()
+        guard let receipt else {
+            if move.targetWindows.isEmpty { pendingOpen.clear(ifDir: dir) }
+            throw TabError.unconfirmed
         }
-    }
+        guard !chrome.isTerminated else { throw TabError.checkOriginal }
+        let stillUnlocked = unlocked && chrome.isActive &&
+            str(source, kAXTitleAttribute).flatMap { profileDir(forWindowTitle: $0, loadProfiles()) } == sourceDir &&
+            canCloseForMove(in: source)
 
-    readChromeTabs { tabs, _ in
-        if let urls = tabs[target.dir], !urls.isEmpty {
-            SessionStore.update([target.dir: urls], sleeping: true)
-        }
-        closeTargetWindows()
+        do {
+            let sent = try await ChromeAutomation.shared.run(pid: pid) { browser in
+                try move.closeOriginal(in: browser, receipt: receipt, stillUnlocked: stillUnlocked)
+            }
+            guard sent else { return "Copied tab. Original kept." }
+            for _ in 0..<10 {
+                try await Task.sleep(for: .milliseconds(100))
+                if try await ChromeAutomation.shared.run(pid: pid, { try move.originalClosed(in: $0) }) {
+                    return "Moved tab"
+                }
+            }
+        } catch { /* The verified destination remains open. */ }
+        throw TabError.checkOriginal
     }
 }
 
-// MARK: Top sites
-
-struct Site: Hashable { let url: String; let title: String }
-
-/// The profile's most visited sites: Chrome's Top Sites list, then History by visit count.
-func topSites(_ dir: String, limit: Int = 16) -> [Site] {
-    let base = localStateURL.deletingLastPathComponent().appendingPathComponent(dir)
-    var out: [Site] = []
-    func query(_ file: String, _ sql: String) {
-        var db: OpaquePointer?
-        let uri = "file:\(base.appendingPathComponent(file).path)?immutable=1"
-        guard sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else { sqlite3_close(db); return }
-        defer { sqlite3_close(db) }
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
-        defer { sqlite3_finalize(stmt) }
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let u = sqlite3_column_text(stmt, 0) else { continue }
-            let url = String(cString: u)
-            let title = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? url
-            guard url.hasPrefix("http"), !out.contains(where: { $0.url == url }) else { continue }
-            out.append(Site(url: url, title: title.isEmpty ? url : title))
-        }
-    }
-    query("Top Sites", "SELECT url, title FROM top_sites ORDER BY url_rank")
-    query("History", "SELECT url, title FROM urls WHERE hidden = 0 ORDER BY visit_count DESC LIMIT 40")
-    return Array(out.prefix(limit))
-}
-
-// MARK: Launch URLs
-
-/// URLs to pass Chrome when opening a profile that has no window.
-/// If the profile was explicitly put to sleep, wakes it with its saved tabs once.
-func launchURLs(for p: Profile) -> [String] {
-    let sessions = SessionStore.load()
-    if let saved = sessions[p.dir], saved.sleeping, !saved.urls.isEmpty {
-        SessionStore.clearSleeping(for: p.dir)
-        return saved.urls
-    }
-    switch p.settings.opens {
-    case .newTab: return []
-    case .pages: return p.settings.pages
-    case .lastSession: return sessions[p.dir]?.urls ?? []
-    }
-}
-
-func displayHost(_ url: String) -> String {
-    guard let u = URL(string: url), let host = u.host else { return url }
-    let h = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    return u.path.count > 1 ? h + u.path : h
-}
-
-/// Directories of profiles that currently have a window (hidden profiles included).
 func openProfileDirs() -> Set<String> {
     guard let chrome = chromeApp() else { return [] }
-    let profiles = loadProfiles()
-    return WindowProfiles(app: chromeAX(chrome), focused: nil, profiles: profiles).openDirs
+    return WindowProfiles(app: chromeAX(chrome), focused: nil, profiles: loadProfiles()).openDirs
 }

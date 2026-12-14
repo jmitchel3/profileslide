@@ -212,21 +212,13 @@ private func focusedStandardChromeWindow() -> AXUIElement? {
     return window
 }
 
-/// Returns why the focused Chrome window's active tab is locked, or nil if it is not locked.
-func focusedLockedTabKind() -> LockedTabKind? {
-    let lockPinned = lockPinnedTabsEnabled()
-    let lockGroups = lockTabGroupsEnabled()
-    guard lockPinned || lockGroups,
-          let window = focusedStandardChromeWindow(),
-          let tg = tabGroup(in: window) else { return nil }
-    let tabs = readTabs(inTabGroup: tg, includeUnpinnedArea: lockGroups).tabs
-    for tab in tabs {
-        if let kind = tab.lockedKind(lockPinned: lockPinned, lockGroups: lockGroups),
-           isTabSelected(tab.element) {
-            return kind
-        }
-    }
-    return nil
+/// A move may close the source only when a specific selected tab is known
+/// to be unlocked. Missing Accessibility information means copy only.
+func canCloseForMove(in window: AXUIElement) -> Bool {
+    guard !hasOpenSheet(window), let group = tabGroup(in: window) else { return false }
+    let selected = readTabs(inTabGroup: group, includeUnpinnedArea: true).tabs.filter { isTabSelected($0.element) }
+    guard selected.count == 1, let tab = selected.first, !tabTitle(tab.element).isEmpty else { return false }
+    return !tab.isLocked(lockPinned: lockPinnedTabsEnabled(), lockGroups: lockTabGroupsEnabled())
 }
 
 /// Handles ⌘W when Chrome is frontmost. Returns true to swallow the keystroke (protecting
@@ -306,12 +298,11 @@ func handleLockedTabCloseShortcut(isRepeat: Bool) -> Bool {
         return false
     case .switchToTab(let targetIndex):
         let targetElement = allTabs[targetIndex].element
-        let targetTitle = descriptors[targetIndex].title
         DispatchQueue.main.async {
             AXUIElementPerformAction(targetElement, kAXPressAction as CFString)
             performSwitchHaptic()
             overlay?.flash(name: keptLabel)
-            log("\(activeKind == .pinned ? "pinned" : "group") tab kept on ⌘W -> switched to \(targetTitle)")
+            log("\(activeKind == .pinned ? "pinned" : "group") tab kept on ⌘W")
         }
         return true
     case .stayLocked:
