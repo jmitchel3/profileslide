@@ -1,0 +1,30 @@
+name: macOS checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run regression suites
+        run: Tests/run.sh
+      - name: Build and verify the signed app
+        run: |
+          ./build.sh
+          app=build/ProfileSlide.app
+          plist="$app/Contents/Info.plist"
+          plutil -lint "$plist"
+          codesign --verify --strict --verbose=2 "$app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$(plutil -extract version raw version.json)"
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = "$(plutil -extract build raw version.json)"
