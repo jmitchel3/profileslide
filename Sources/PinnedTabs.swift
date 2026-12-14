@@ -221,98 +221,83 @@ func canCloseForMove(in window: AXUIElement) -> Bool {
     return !tab.isLocked(lockPinned: lockPinnedTabsEnabled(), lockGroups: lockTabGroupsEnabled())
 }
 
-/// Handles ⌘W when Chrome is frontmost. Returns true to swallow the keystroke (protecting
-/// the locked tab and switching to another tab Arc-style), or false to let Chrome handle ⌘W.
+/// Make only the swallow/pass decision inside the event tap. In a split
+/// strip, a selected pin never requires walking the regular tabs here.
+private func selectedLockedTab(in group: AXUIElement, lockPinned: Bool, lockGroups: Bool) -> TabElement? {
+    let areas = children(group).filter { role($0) == "AXScrollArea" }
+    if areas.count >= 2 {
+        if lockPinned, let pin = collectScrollAreaTabs(in: areas[0], isPinnedArea: true)
+            .tabs.first(where: { isTabSelected($0.element) }) {
+            return pin
+        }
+        guard lockGroups else { return nil }
+        return collectScrollAreaTabs(in: areas[1], isPinnedArea: false)
+            .tabs.first { $0.isInGroup && isTabSelected($0.element) }
+    }
+    return collectNonSplitTabs(in: group).tabs.first {
+        $0.isLocked(lockPinned: lockPinned, lockGroups: lockGroups) && isTabSelected($0.element)
+    }
+}
+
+/// Handles ⌘W on a locked tab. Return immediately after swallowing the key,
+/// then choose a fallback only if the user is still on that exact tab.
 func handleLockedTabCloseShortcut(isRepeat: Bool) -> Bool {
     let lockPinned = lockPinnedTabsEnabled()
     let lockGroups = lockTabGroupsEnabled()
     guard lockPinned || lockGroups,
-          let window = focusedStandardChromeWindow(),
-          let tg = tabGroup(in: window) else { return false }
-
-    let scrollAreas = children(tg).filter { role($0) == "AXScrollArea" }
-    let allTabs: [TabElement]
-    let activeKind: LockedTabKind
-
-    if scrollAreas.count >= 2 {
-        let pinned = collectScrollAreaTabs(in: scrollAreas[0], isPinnedArea: true).tabs
-        if lockPinned, pinned.contains(where: { isTabSelected($0.element) }) {
-            // Swallow key autorepeat while on a locked tab so holding ⌘W can't close or thrash tabs.
-            if isRepeat { return true }
-            let unpinned = collectScrollAreaTabs(in: scrollAreas[1], isPinnedArea: false).tabs
-            allTabs = pinned + unpinned
-            activeKind = .pinned
-        } else if lockGroups {
-            let unpinned = collectScrollAreaTabs(in: scrollAreas[1], isPinnedArea: false).tabs
-            guard unpinned.contains(where: { $0.isInGroup && isTabSelected($0.element) }) else {
-                return false
-            }
-            if isRepeat { return true }
-            allTabs = pinned + unpinned
-            activeKind = .tabGroup
-        } else {
-            return false
+          let window = focusedStandardChromeWindow(), let group = tabGroup(in: window),
+          let active = selectedLockedTab(in: group, lockPinned: lockPinned, lockGroups: lockGroups)
+    else { return false }
+    if !isRepeat {
+        DispatchQueue.main.async {
+            redirectLockedTab(active.element, in: window)
         }
-    } else {
-        let candidate = collectNonSplitTabs(in: tg).tabs
-        guard let matched = candidate.first(where: {
-            $0.isLocked(lockPinned: lockPinned, lockGroups: lockGroups) && isTabSelected($0.element)
-        }), let kind = matched.lockedKind(lockPinned: lockPinned, lockGroups: lockGroups) else {
-            return false
-        }
-        if isRepeat { return true }
-        allTabs = candidate
-        activeKind = kind
     }
+    return true
+}
 
-    var descriptors: [TabItemDescriptor] = []
-    descriptors.reserveCapacity(allTabs.count)
-    for (i, tab) in allTabs.enumerated() {
-        descriptors.append(TabItemDescriptor(
-            index: i,
-            isPinned: tab.isPinned,
-            isInGroup: tab.isInGroup,
-            isSelected: isTabSelected(tab.element),
-            title: tabTitle(tab.element),
-            frame: frame(tab.element) ?? .zero
-        ))
-    }
+private func redirectLockedTab(_ selected: AXUIElement, in window: AXUIElement) {
+    guard let current = focusedStandardChromeWindow(), CFEqual(current, window),
+          isTabSelected(selected), let group = tabGroup(in: window) else { return }
+    let lockPinned = lockPinnedTabsEnabled()
+    let lockGroups = lockTabGroupsEnabled()
+    let allTabs = readTabs(inTabGroup: group, includeUnpinnedArea: true).tabs
+    guard let active = allTabs.first(where: { CFEqual($0.element, selected) }),
+          let kind = active.lockedKind(lockPinned: lockPinned, lockGroups: lockGroups) else { return }
 
+    // A remembered element that still belongs to the strip requires no frame
+    // or title reads. Use visual order only when that element is gone.
     let remembered = PinnedTabTracker.shared.lastUnlocked(for: window)
-    let rememberedIndex = remembered.flatMap { rem in
-        allTabs.firstIndex(where: { CFEqual($0.element, rem.tab) })
+    let action: PinnedTabCloseAction
+    if let remembered, let index = allTabs.firstIndex(where: {
+        CFEqual($0.element, remembered.tab) && !$0.isLocked(lockPinned: lockPinned, lockGroups: lockGroups)
+    }) {
+        action = .switchToTab(index: index)
+    } else {
+        let descriptors = allTabs.enumerated().map { index, tab in
+            TabItemDescriptor(index: index, isPinned: tab.isPinned, isInGroup: tab.isInGroup,
+                              isSelected: CFEqual(tab.element, selected),
+                              title: remembered == nil ? "" : tabTitle(tab.element),
+                              frame: frame(tab.element) ?? .zero)
+        }
+        action = pinnedTabCloseAction(tabs: descriptors, lockPinned: lockPinned, lockGroups: lockGroups,
+                                      lastActiveUnpinnedTitle: remembered?.title)
     }
-    let action = pinnedTabCloseAction(
-        tabs: descriptors,
-        lockPinned: lockPinned,
-        lockGroups: lockGroups,
-        lastActiveUnpinnedIndex: rememberedIndex,
-        lastActiveUnpinnedTitle: remembered?.title
-    )
 
-    let keptLabel = activeKind == .pinned ? "Pinned tab kept" : "Group tab kept"
-    let lockedLabel = activeKind == .pinned ? "Pinned tab locked" : "Group tab locked"
-
+    // Reading a large tree takes time. Never pull the user back after a switch.
+    guard let focused = focusedStandardChromeWindow(), CFEqual(focused, window), isTabSelected(selected)
+    else { return }
+    let label = kind == .pinned ? "Pinned tab" : "Group tab"
     switch action {
     case .passThrough:
-        return false
-    case .switchToTab(let targetIndex):
-        let targetElement = allTabs[targetIndex].element
-        DispatchQueue.main.async {
-            AXUIElementPerformAction(targetElement, kAXPressAction as CFString)
-            performSwitchHaptic()
-            overlay?.flash(name: keptLabel)
-            log("\(activeKind == .pinned ? "pinned" : "group") tab kept on ⌘W")
-        }
-        return true
+        return
+    case .switchToTab(let index):
+        guard AXUIElementPerformAction(allTabs[index].element, kAXPressAction as CFString) == .success else { return }
+        overlay?.flash(name: "\(label) kept")
     case .stayLocked:
-        DispatchQueue.main.async {
-            performSwitchHaptic()
-            overlay?.flash(name: lockedLabel)
-            log("\(activeKind == .pinned ? "pinned" : "group") tab locked on ⌘W (only tab in window)")
-        }
-        return true
+        overlay?.flash(name: "\(label) locked")
     }
+    performSwitchHaptic()
 }
 
 /// Handles middle-click when Chrome is frontmost. Returns true to swallow the click if it

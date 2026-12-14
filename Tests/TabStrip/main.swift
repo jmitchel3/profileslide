@@ -1,0 +1,186 @@
+import Cocoa
+
+// Exercise the real tree traversal and shortcut handler against a local AX
+// tree. No system events, Accessibility permission or running Chrome needed.
+final class AXUIElement: NSObject {
+    let kind: String
+    var kids: [AXUIElement]
+    var selected = false
+    var title = "Tab"
+    var rect = CGRect(x: 0, y: 0, width: 120, height: 30)
+
+    init(_ kind: String, _ kids: [AXUIElement] = []) {
+        self.kind = kind
+        self.kids = kids
+    }
+}
+
+struct Chrome { let isActive: Bool }
+struct Overlay {
+    var window: AXUIElement?
+    var tabStrip: AXUIElement?
+    var lastWindowFrame: CGRect?
+    var lastSidebarFrame: CGRect?
+    func flash(name: String) { }
+}
+
+var overlay: Overlay?
+var active = true
+var focused: AXUIElement?
+var reads = 0
+var presses: [AXUIElement] = []
+var pinned = true
+var grouped = true
+func chromeApp() -> Chrome? { Chrome(isActive: active) }
+func chromeAX(_ chrome: Chrome) -> AXUIElement { AXUIElement("AXApplication") }
+func lockPinnedTabsEnabled() -> Bool { pinned }
+func lockTabGroupsEnabled() -> Bool { grouped }
+func performSwitchHaptic() { }
+func log(_ message: String) { }
+
+func children(_ e: AXUIElement) -> [AXUIElement] { reads += 1; return e.kids }
+func role(_ e: AXUIElement) -> String? { reads += 1; return e.kind }
+func frame(_ e: AXUIElement) -> CGRect? { reads += 2; return e.rect }
+func element(_ e: AXUIElement, _ name: String) -> AXUIElement? {
+    reads += 1
+    return name == kAXFocusedWindowAttribute ? focused : nil
+}
+func str(_ e: AXUIElement, _ name: String) -> String? {
+    reads += 1
+    switch name {
+    case kAXSubroleAttribute: return e.kind == "AXWindow" ? kAXStandardWindowSubrole : "AXTabButton"
+    case kAXTitleAttribute: return e.title
+    default: return nil
+    }
+}
+func attr(_ e: AXUIElement, _ name: String) -> Any? {
+    reads += 1
+    switch name {
+    case kAXSelectedAttribute: return e.selected
+    case kAXValueAttribute: return e.selected ? 1 : 0
+    default: return nil
+    }
+}
+@discardableResult
+func AXUIElementPerformAction(_ e: AXUIElement, _ action: CFString) -> AXError {
+    precondition(action as String == kAXPressAction)
+    presses.append(e)
+    return .success
+}
+
+// Defer the main-queue work deterministically so focus changes can be replayed.
+final class DispatchQueue {
+    static let main = DispatchQueue()
+    private var work: [() -> Void] = []
+    func async(_ body: @escaping () -> Void) { work.append(body) }
+    func drain() {
+        while !work.isEmpty { work.removeFirst()() }
+    }
+}
+
+func window(_ pins: [AXUIElement], _ rest: [AXUIElement]) -> AXUIElement {
+    let strip = AXUIElement("AXTabGroup", [AXUIElement("AXScrollArea", pins), AXUIElement("AXScrollArea", rest)])
+    return AXUIElement("AXWindow", [strip])
+}
+
+for count in [10, 100, 500] {
+    let selected = AXUIElement("AXRadioButton")
+    selected.selected = true
+    let others = (1..<count).map { _ in AXUIElement("AXRadioButton") }
+    focused = window([selected], others)
+    presses = []
+    reads = 0
+    precondition(handleLockedTabCloseShortcut(isRepeat: false))
+    print("Pinned shortcut, \(count) tabs, \(reads) synchronous AX attribute requests")
+    let synchronousReads = reads
+    DispatchQueue.main.drain()
+    precondition(presses == [others[0]] && synchronousReads > 0 && synchronousReads < 32)
+}
+
+// A nested tab group shares a parent with its header. Unlocking groups
+// keeps pins protected, and no selection means a move must keep the source.
+let pin = AXUIElement("AXRadioButton")
+let first = AXUIElement("AXRadioButton")
+let previous = AXUIElement("AXRadioButton")
+let groupedTab = AXUIElement("AXRadioButton")
+let header = AXUIElement("AXTabGroup")
+let group = AXUIElement("AXGroup", [header, groupedTab])
+let fixture = window([pin], [first, previous, group])
+focused = fixture
+presses = []
+precondition(!canCloseForMove(in: fixture))
+previous.selected = true
+precondition(canCloseForMove(in: fixture))
+precondition(!handleLockedTabCloseShortcut(isRepeat: false))
+PinnedTabTracker.shared.noteFocusedWindow(fixture, title: "Previous")
+previous.selected = false
+groupedTab.selected = true
+precondition(!canCloseForMove(in: fixture))
+precondition(handleLockedTabCloseShortcut(isRepeat: false) && presses.isEmpty)
+DispatchQueue.main.drain()
+precondition(presses == [previous])
+grouped = false
+precondition(canCloseForMove(in: fixture))
+precondition(!handleLockedTabCloseShortcut(isRepeat: false))
+groupedTab.selected = false
+pin.selected = true
+precondition(!canCloseForMove(in: fixture))
+grouped = true
+presses = []
+
+// A focus or selection change while the redirect is queued cancels it.
+precondition(handleLockedTabCloseShortcut(isRepeat: false))
+active = false
+DispatchQueue.main.drain()
+precondition(presses.isEmpty)
+active = true
+precondition(handleLockedTabCloseShortcut(isRepeat: false))
+focused = window([], [AXUIElement("AXRadioButton")])
+DispatchQueue.main.drain()
+precondition(presses.isEmpty)
+focused = fixture
+precondition(handleLockedTabCloseShortcut(isRepeat: false))
+pin.selected = false
+previous.selected = true
+DispatchQueue.main.drain()
+precondition(presses.isEmpty)
+pin.selected = true
+precondition(!canCloseForMove(in: fixture)) // multiple selections
+previous.selected = false
+precondition(handleLockedTabCloseShortcut(isRepeat: true))
+DispatchQueue.main.drain()
+precondition(presses.isEmpty)
+print("Group detection, remembered tabs, Move lock and focus revalidation checks passed")
+
+
+// A one-piece strip uses Chrome's title suffixes. Missing titles are unsafe for Move.
+let horizontal = AXUIElement("AXRadioButton")
+horizontal.selected = true
+horizontal.title = "Docs - Pinned"
+let regular = AXUIElement("AXRadioButton")
+let single = AXUIElement("AXWindow", [AXUIElement("AXTabGroup", [horizontal, regular])])
+focused = single
+precondition(!canCloseForMove(in: single))
+precondition(handleLockedTabCloseShortcut(isRepeat: false))
+DispatchQueue.main.drain()
+precondition(presses == [regular])
+horizontal.title = "Docs - Part of group Project"
+precondition(!canCloseForMove(in: single))
+horizontal.title = ""
+precondition(!canCloseForMove(in: single))
+horizontal.title = "Docs"
+precondition(canCloseForMove(in: single))
+
+// Group headers are protected too. A click in page content never traverses the strip.
+focused = fixture
+overlay = Overlay(window: fixture, tabStrip: fixture.kids.first,
+                  lastWindowFrame: CGRect(x: 0, y: 0, width: 1200, height: 900),
+                  lastSidebarFrame: CGRect(x: 0, y: 0, width: 220, height: 900))
+header.rect = CGRect(x: 0, y: 160, width: 220, height: 25)
+reads = 0
+precondition(!handleLockedTabMiddleClick(at: CGPoint(x: 400, y: 160)) && reads == 0)
+precondition(handleLockedTabMiddleClick(at: CGPoint(x: 70, y: 165)))
+grouped = false
+precondition(!handleLockedTabMiddleClick(at: CGPoint(x: 70, y: 165)))
+DispatchQueue.main.drain()
+print("Non-split tab, group header and page click checks passed")
