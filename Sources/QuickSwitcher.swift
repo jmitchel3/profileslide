@@ -106,15 +106,15 @@ final class QuickSwitcher {
     }
 
     func confirmSelection(moveTab: Bool = false) {
-        guard let p = model.selectedProfile else { dismiss(); return }
+        guard let p = model.selectedProfile else { return }
         activate(p, moveTab: moveTab)
     }
 
     private func activate(_ profile: Profile, moveTab: Bool) {
-        let canMove = moveTab && model.chromeActive && profile.dir != model.focusedDir
+        guard !moveTab || model.canMoveTab(to: profile) else { return }
         dismiss()
         DispatchQueue.main.async {
-            if canMove {
+            if moveTab {
                 moveCurrentTab(to: profile)
             } else {
                 activateProfile(profile, ifClosed: .open, allowLaunchChrome: true)
@@ -148,6 +148,7 @@ struct QuickSwitcherView: View {
                     HStack(spacing: 1) {
                         Text(model.query)
                             .font(.system(size: 15, weight: .medium, design: .rounded))
+                            .lineLimit(1).truncationMode(.head)
                         Rectangle()
                             .fill(accentTint)
                             .frame(width: 1.5, height: 16)
@@ -228,9 +229,13 @@ struct QuickSwitcherView: View {
 
             // Footer action hints
             HStack(spacing: 12) {
-                footerHint("↩", "Switch")
-                if model.chromeActive {
-                    footerHint("⇧↩", "Move Tab")
+                if let selected = model.selectedProfile {
+                    footerHint("↩", "Switch")
+                    if model.canMoveTab(to: selected) {
+                        footerHint("⇧↩", "Move Tab")
+                    }
+                } else {
+                    footerHint("⌫", "Edit search")
                 }
                 Spacer()
                 footerHint("esc", "Close")

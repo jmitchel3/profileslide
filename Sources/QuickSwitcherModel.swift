@@ -11,7 +11,7 @@ final class QuickSwitcherModel: ObservableObject {
     private(set) var openDirs: Set<String> = []
     private(set) var focusedDir: String?
     private(set) var sleepingDirs: Set<String> = []
-    private(set) var chromeActive = false
+    private var chromeActive = false
     private var showShortcuts = true
 
     func load(profiles: [Profile], openDirs: Set<String>, focusedDir: String?,
@@ -45,6 +45,11 @@ final class QuickSwitcherModel: ObservableObject {
     var selectedProfile: Profile? {
         guard filtered.indices.contains(selectedIndex) else { return nil }
         return filtered[selectedIndex]
+    }
+
+    func canMoveTab(to target: Profile) -> Bool {
+        guard chromeActive, let focusedDir else { return false }
+        return target.dir != focusedDir
     }
 
     func shortcutNumber(for dir: String) -> Int? {

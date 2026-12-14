@@ -175,6 +175,7 @@ let choices = [personal, ada, workshop]
 palette.load(profiles: choices, openDirs: [personal.dir], focusedDir: personal.dir,
              sleepingDirs: [], chromeActive: true, showShortcuts: true)
 precondition(palette.selectedIndex == 1 && palette.selectedProfile?.dir == ada.dir)
+precondition(palette.canMoveTab(to: ada) && !palette.canMoveTab(to: personal))
 palette.query = "work"
 precondition(palette.selectedIndex == 0 && palette.selectedProfile?.dir == ada.dir)
 precondition(palette.shortcutNumber(for: ada.dir) == 2)
@@ -190,6 +191,10 @@ precondition(palette.selectedIndex == 1)
 palette.load(profiles: choices, openDirs: [], focusedDir: workshop.dir,
              sleepingDirs: [ada.dir], chromeActive: false, showShortcuts: false)
 precondition(palette.selectedProfile?.dir == personal.dir && palette.shortcutNumber(for: ada.dir) == nil)
+precondition(!palette.canMoveTab(to: personal))
+palette.load(profiles: choices, openDirs: [], focusedDir: nil,
+             sleepingDirs: [], chromeActive: true, showShortcuts: true)
+precondition(!palette.canMoveTab(to: workshop))
 palette.load(profiles: [], openDirs: [], focusedDir: nil,
              sleepingDirs: [], chromeActive: false, showShortcuts: true)
 precondition(palette.selectedProfile == nil)
