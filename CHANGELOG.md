@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.25 (2026-12-14)
+
+- Exercise Move, Sleep and wake across a disposable Chrome restart
+
 ## 0.0.24 (2026-12-14)
 
 - Keep concurrent profile launches and wake checks independent
