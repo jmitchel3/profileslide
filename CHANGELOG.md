@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.23 (2026-12-14)
+
+- Separate Chrome and UI state and enforce Swift 6 concurrency checks
+
 ## 0.0.22 (2026-12-14)
 
 - Defer locked tab fallback selection until after the keyboard callback
