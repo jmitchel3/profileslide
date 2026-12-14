@@ -25,7 +25,7 @@ jobs:
         run: |
           PROFILESLIDE_ARCH=arm64 ./build.sh
           app=build/ProfileSlide.app
-          lipo -verify_arch arm64 "$app/Contents/MacOS/ProfileSlide"
+          lipo "$app/Contents/MacOS/ProfileSlide" -verify_arch arm64
           plist="$app/Contents/Info.plist"
           plutil -lint "$plist"
           codesign --verify --strict --verbose=2 "$app"
