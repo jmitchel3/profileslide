@@ -84,6 +84,7 @@ func launchChromeProfile(dir: String, urls: [String] = [], chrome: NSRunningAppl
 }
 
 func activateProfile(_ target: Profile, ifClosed: ClosedProfileAction = .open, allowLaunchChrome: Bool = false) {
+    noteProfileActivity(target.dir)
     guard let chrome = chromeApp() else {
         if allowLaunchChrome && !pendingOpen.refocusPendingOpen(for: target.dir, hasExistingWindow: false) {
             openProfileWindow(target)
@@ -261,6 +262,7 @@ private func showPageProblem(_ target: Profile, _ message: String) {
 /// A second link arriving during a wake is never folded into the pending
 /// restore or dropped by the regular profile-switch deduplication.
 func openProfileURLs(_ urls: [URL], in profile: Profile) {
+    noteProfileActivity(profile.dir)
     guard let target = orderedProfiles().first(where: { $0.dir == profile.dir }),
           let plan = try? PageRequest.links(urls).plan(for: target, saved: nil) else {
         showPageProblem(profile, "Couldn’t open this link in the selected profile.")

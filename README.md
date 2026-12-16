@@ -83,7 +83,11 @@ Rules apply to HTTP and HTTPS. Exact hosts take priority over wildcards, then mo
 
 **Sleep** saves the profile’s URLs before closing the captured windows. If Chrome denies access, the file cannot be saved, or the app cannot tell identically positioned windows apart, the originals stay open. Try changing the active tab or moving one window. A profile with only blank New Tab pages stays open.
 
-A moon on a dot marks a sleeping profile. **Sleep Other Profiles…** is available from the Command Bar, dot menu and optional menu bar. Review the list before confirming. The active and hidden profiles stay open. The results show which profiles slept and any failures.
+A moon on a dot marks a sleeping profile. **Sleep Other Profiles…** is available from the Command Bar, dot menu and optional menu bar. Review the list before confirming. The results show which profiles slept and any failures.
+
+In **Settings → Profile Sleep**, choose **Keep Awake** to pin profiles. Both Sleep Other Profiles and automatic sleep skip pinned, active and hidden profiles. You can still sleep an individual pinned profile yourself.
+
+**Sleep idle profiles** is off by default. Choose 1, 2 or 4 hours and confirm to enable it. ProfileSlide checks every 30 seconds while Chrome is in front. Visiting a profile resets its timer. If a profile is idle, ProfileSlide saves its URLs and closes its windows without another prompt. Pin profiles with calls, media, downloads or unfinished forms that could be interrupted.
 
 Select a profile’s opening mode in Settings, then **Session History…**. Review its current saved URLs and up to five distinct earlier snapshots. **Restore** opens missing pages alongside current tabs. **Undo Sleep** recovers a pending sleep. **Clear History…** removes earlier snapshots while preserving the current session. Only profiles using Last Session are captured periodically.
 
@@ -98,7 +102,7 @@ These features transfer URLs only. Save unfinished work first. Form data, naviga
 ProfileSlide stores its data locally and makes no network requests of its own. Opening a URL loads the page in the selected Chrome profile. Choosing Search Google opens a Google search in Chrome. Local results do not use a search service.
 
 - **Accessibility** lets ProfileSlide read Chrome’s window titles and tab controls, position the dots, and focus windows. A system-wide event tap checks scroll, mouse and keyboard events for gestures, shortcuts and tab locks. Typed text filters local results while the Command Bar is visible. Command-V pastes into the query.
-- **Automation** lets ProfileSlide ask Chrome for window metadata and read tab titles and URLs for the Command Bar, the current-site rule, Last Session, Save Now, Use Current Tabs, Sleep, restore verification and Move. Selecting a live result changes the active tab in that window. The Command Bar discards tab results when dismissed. Move checks both profiles. Sleep and Move can also ask Chrome to close verified windows or tabs. The app skips Incognito windows when requesting tabs.
+- **Automation** lets ProfileSlide ask Chrome for window metadata and read tab titles and URLs for the Command Bar, the current-site rule, Last Session, Save Now, Use Current Tabs, Sleep, restore verification and Move. Selecting a live result changes the active tab in that window. The Command Bar discards tab results when dismissed. Move checks both profiles. Sleep (including optional automatic sleep) and Move can also ask Chrome to close verified windows or tabs. The app skips Incognito windows when requesting tabs.
 - Profile names and theme colors come from Chrome’s Local State and Preferences files. Choosing **Add Top Site** reads that profile’s Top Sites and History databases.
 - Under `~/Library/Application Support/ProfileSlide/`, `config.json` stores preferences, shortcut bindings and fixed pages. `routes.json` stores your routing rules and fallback. `sessions.json` stores full URLs, save times, restore status and up to five earlier snapshots per profile. URLs remain after a restore and can include private paths and query strings. Routine logs omit profile names, page titles, URLs, pointer coordinates and typed queries.
 
@@ -162,7 +166,7 @@ Logs: `~/Library/Logs/ProfileSlide/poc.log`.
 
 The macOS checks workflow runs these tests and cross-compiles the Apple silicon app on a macOS 26 Intel runner. It verifies the architecture, deployment target, signature and bundle versions. By default, local builds target the current Mac.
 
-For an optional live check, `Tests/live-chrome.sh` starts a separate Google Chrome from `/Applications` with temporary profiles and local pages. It may briefly bring Chrome forward and request Automation permission. The test verifies the process and data directory before reading windows. It checks cross-profile search and selection, a failed launch, moving a tab with a duplicate title, Sleep, selecting a restored page after a restart, cold launches of two profiles and the blank-tab fallback. It supplies the Accessibility profile labels from the test setup. Check real sidebar gestures, pinned and grouped tabs, and multi-display focus separately on a Mac with Accessibility enabled.
+For an optional live check, `Tests/live-chrome.sh` starts a separate Google Chrome from `/Applications` with temporary profiles and local pages. It may briefly bring Chrome forward and request Automation permission. The test verifies the process and data directory before reading windows. It checks cross-profile search and selection, a failed launch, moving a tab with a duplicate title, Sleep, selecting a restored page after a restart, cold launches of two profiles and the blank-tab fallback. It also simulates an hour of inactivity and verifies that only the background profile closes. It supplies the Accessibility profile labels from the test setup. Check real sidebar gestures, pinned and grouped tabs, and multi-display focus separately on a Mac with Accessibility enabled.
 
 ## Versioning
 

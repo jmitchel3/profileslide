@@ -135,9 +135,7 @@ struct LinkRoutingSettings: View {
                 }
             } else {
                 Section {
-                    Picker("Unmatched links", selection: Binding(
-                        get: { router.routes.fallback }, set: setFallback
-                    )) {
+                    Picker("Unmatched links", selection: unmatchedLinks) {
                         Text("Ask every time").tag(LinkRoutes.Fallback.ask)
                         Text("Active Chrome profile").tag(LinkRoutes.Fallback.active)
                         Text("Specific profile").tag(LinkRoutes.Fallback.profile).disabled(router.profiles.isEmpty)
@@ -208,11 +206,15 @@ struct LinkRoutingSettings: View {
         } message: { rule in Text(rule.pattern.text) }
     }
 
-    private func setFallback(_ fallback: LinkRoutes.Fallback) {
-        var routes = router.routes
-        routes.fallback = fallback
-        if fallback == .profile && routes.defaultDir == nil { routes.defaultDir = router.profiles.first?.dir }
-        router.save(routes)
+    private var unmatchedLinks: Binding<LinkRoutes.Fallback> {
+        // Use a closure here. Passing a method as Binding's setter crashes
+        // Swift 6.3.3 during optimized IR generation on the Intel runner.
+        Binding(get: { router.routes.fallback }, set: { fallback in
+            var routes = router.routes
+            routes.fallback = fallback
+            if fallback == .profile && routes.defaultDir == nil { routes.defaultDir = router.profiles.first?.dir }
+            router.save(routes)
+        })
     }
 }
 

@@ -233,7 +233,8 @@ final class QuickSwitcherModel: ObservableObject {
         }
         let sleepMatches = search.isEmpty ? !newTabMode :
             ["sleep other profiles", "sleep others", "sleep all other profiles"].contains { $0.hasPrefix(search) }
-        if sleepMatches, let focused, openDirs.contains(focused.dir), openDirs.count > 1 {
+        if sleepMatches, let focused,
+           SleepPlan(profiles: allProfiles, openDirs: openDirs, focusedDir: focused.dir) != nil {
             items.append(SwitcherResult(profile: focused, kind: .sleepOthers))
         }
         results = items

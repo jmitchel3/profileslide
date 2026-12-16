@@ -311,7 +311,7 @@ final class DotsView: NSView {
                 item.representedObject = profile.dir
             }
             rule.submenu = destinations
-            if dots.contains(where: { $0.isOpen && !$0.active }) {
+            if zip(dots, profiles).contains(where: { $0.isOpen && !$0.active && !$1.settings.keepAwake }) {
                 menu.addItem(withTitle: "Sleep Other Profiles…", action: #selector(sleepOthers), keyEquivalent: "").target = self
             }
             menu.addItem(.separator())

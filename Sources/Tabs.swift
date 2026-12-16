@@ -164,12 +164,68 @@ func snapshotSessionsIfNeeded() {
 }
 
 private var sessionTimer: Timer?
+private var idleProfiles = IdleProfileTracker()
+private var previousCheck: ChromeWindows?
+
+func resetIdleTimers() {
+    idleProfiles = IdleProfileTracker()
+    previousCheck = nil
+}
+
+/// A visit shorter than the session timer's 30-second interval still counts.
+func noteProfileActivity(_ dir: String?) {
+    idleProfiles.used(dir)
+}
+
+private func sleepIdleProfileIfNeeded() {
+    let delay = preferences().idleSleep
+    guard delay != .off, settingsModel?.saveFailed != true,
+          let chrome = chromeApp(), chrome.isActive,
+          let windows = try? ChromeWindows(chrome), let plan = windows.sleepPlan else {
+        resetIdleTimers()
+        return
+    }
+    if let previousCheck, !previousCheck.chrome.isTerminated,
+       previousCheck.chrome.processIdentifier == chrome.processIdentifier {
+        // Reset on new or replaced windows and active-page changes, including
+        // ones that happened while another application was in front.
+        for target in plan.targets where !previousCheck.unchanged(in: windows, for: target.dir) {
+            noteProfileActivity(target.dir)
+        }
+    } else {
+        resetIdleTimers()
+    }
+    previousCheck = windows
+    guard let target = idleProfiles.next(in: plan, delay: delay, now: ProcessInfo.processInfo.systemUptime),
+          !snapshotInProgress, !tabActionInProgress, !QuickSwitcher.shared.isVisible,
+          !OpenPrompt.shared.isVisible, !pendingOpen.isOpening(target.dir) else { return }
+    // Limit each tick to a single profile. A failed close or capture must
+    // wait for a fresh interval before it can be tried again.
+    tabActionInProgress = true
+    Task { @MainActor in
+        defer {
+            noteProfileActivity(target.dir)
+            tabActionInProgress = false
+            overlay?.refresh()
+            MenuBarController.shared.updateButton()
+        }
+        do {
+            guard try SessionStore.shared.read()[target.dir]?.sleeping != true else { return }
+            _ = try await saveAndClose(target, before: windows, plan: plan, automatic: true)
+        } catch {
+            log("idle profile sleep skipped or unconfirmed")
+        }
+    }
+}
 
 private func syncSessionTimer() {
     if chromeApp()?.isActive == true {
         if sessionTimer == nil {
             sessionTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
-                MainActor.assumeIsolated { snapshotSessionsIfNeeded() }
+                MainActor.assumeIsolated {
+                    sleepIdleProfileIfNeeded()
+                    snapshotSessionsIfNeeded()
+                }
             }
         }
     } else if sessionTimer != nil {
@@ -225,7 +281,8 @@ private func performTabAction(_ target: Profile,
     }
 }
 
-private func saveAndClose(_ target: Profile, before: ChromeWindows, plan: SleepPlan? = nil) async throws -> Int {
+private func saveAndClose(_ target: Profile, before: ChromeWindows, plan: SleepPlan? = nil,
+                          automatic: Bool = false) async throws -> Int {
     let pid = before.chrome.processIdentifier
     let ax = before.descriptions
     let focus = before.focusedIndex
@@ -243,6 +300,11 @@ private func saveAndClose(_ target: Profile, before: ChromeWindows, plan: SleepP
         guard keepID != nil, let focused = before.focused, let latest = current.focused,
               CFEqual(focused, latest), plan.permits(dir, in: current.sleepPlan),
               !pendingOpen.isOpening(dir) else { throw TabError.changed }
+    }
+    if automatic {
+        guard plan != nil, current.wasActive, !QuickSwitcher.shared.isVisible, !OpenPrompt.shared.isVisible,
+              idleProfiles.isDue(dir, delay: preferences().idleSleep, now: ProcessInfo.processInfo.systemUptime)
+        else { throw TabError.changed }
     }
     try await ChromeAutomation.shared.run(pid: pid) { browser in
         try saved.sleep(in: browser, store: .shared, keepingFrontWindowID: keepID)
@@ -305,6 +367,7 @@ private final class Handoff {
 }
 
 func moveCurrentTab(to target: Profile) {
+    noteProfileActivity(target.dir)
     performTabAction(target) { before in
         let chrome = before.chrome
         let pid = chrome.processIdentifier

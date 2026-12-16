@@ -14,6 +14,7 @@ final class SettingsModel: ObservableObject {
         let color: NSColor?
         var emoji: String
         var hidden: Bool
+        var keepAwake: Bool
         var opens: OpenMode
         var pages: [String]
     }
@@ -64,7 +65,7 @@ final class SettingsModel: ObservableObject {
         rows = all.map { p in
             let e = p.settings
             return Row(id: p.dir, name: p.name, email: p.email, color: p.color,
-                       emoji: e.emoji, hidden: e.hidden,
+                       emoji: e.emoji, hidden: e.hidden, keepAwake: e.keepAwake,
                        opens: e.opens, pages: e.pages)
         }
         prefs = preferences()
@@ -76,8 +77,10 @@ final class SettingsModel: ObservableObject {
     func save() {
         let list = rows.map { row in
             let pages = row.pages.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != "https://" }
-            return ConfigEntry(dir: row.id, emoji: row.emoji, hidden: row.hidden, opens: row.opens, pages: pages)
+            return ConfigEntry(dir: row.id, emoji: row.emoji, hidden: row.hidden, keepAwake: row.keepAwake,
+                               opens: row.opens, pages: pages)
         } + unmatchedEntries
+        resetIdleTimers()
         do {
             try catalog.save(preferences: prefs, entries: list)
             saveFailed = false
@@ -189,7 +192,13 @@ struct ProfileRow: View {
                     EmojiPicker(emoji: $row.emoji, isPresented: $picking)
                 }
             VStack(alignment: .leading, spacing: 1) {
-                Text(row.name)
+                HStack(spacing: 5) {
+                    Text(row.name)
+                    if row.keepAwake {
+                        Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary)
+                            .help("Keep awake")
+                    }
+                }
                 if !row.email.isEmpty {
                     Text(row.email).font(.caption).foregroundStyle(.secondary)
                 }
@@ -242,6 +251,55 @@ struct RowDropDelegate: DropDelegate {
     }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
     func performDrop(info: DropInfo) -> Bool { dragging = nil; return true }
+}
+
+struct SleepSettingsSection: View {
+    @ObservedObject var model: SettingsModel
+    @State private var pending: IdleSleepDelay?
+
+    var body: some View {
+        Section {
+            Picker("Sleep idle profiles", selection: Binding(
+                get: { model.prefs.idleSleep },
+                set: { delay in
+                    if model.prefs.idleSleep == .off && delay != .off { pending = delay }
+                    else { model.prefs.idleSleep = delay }
+                }
+            )) {
+                ForEach(IdleSleepDelay.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .alert("Enable automatic sleep?", isPresented: Binding(
+                get: { pending != nil }, set: { if !$0 { pending = nil } }
+            ), presenting: pending) { delay in
+                Button("Cancel", role: .cancel) {}
+                Button("Enable Auto-Sleep") { model.prefs.idleSleep = delay }
+            } message: { _ in
+                Text("Idle background profiles will close without another prompt. Only URLs are saved. Unfinished forms, calls, media and downloads may be interrupted. Pin profiles under Keep Awake to protect them.")
+            }
+            if model.rows.contains(where: { !$0.hidden }) {
+                DisclosureGroup("Keep Awake") {
+                    ForEach($model.rows) { $row in
+                        if !row.hidden {
+                            Toggle(isOn: $row.keepAwake) {
+                                HStack {
+                                    ProfileTile(color: row.color, emoji: row.emoji, size: 22)
+                                    Text(row.name)
+                                    Text(row.email.isEmpty ? row.id : row.email)
+                                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                }
+                            }
+                            .toggleStyle(.checkbox)
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Profile Sleep")
+        } footer: {
+            Text("Automatic sleep saves URLs and closes idle profiles while Chrome is in front. Active, hidden and pinned profiles stay open, including when you use Sleep Other Profiles.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
 }
 
 struct SettingsView: View {
@@ -344,6 +402,8 @@ struct SettingsView: View {
                 Text("Choose profiles by website and set a fallback for links from other apps.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
+
+            SleepSettingsSection(model: model)
 
             Section {
                 Toggle("Lock pinned tabs", isOn: $model.prefs.lockPinnedTabs)

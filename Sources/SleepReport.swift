@@ -25,7 +25,7 @@ struct SleepReport {
     static func unavailable() {
         let alert = NSAlert()
         alert.messageText = "Can’t sleep other profiles"
-        alert.informativeText = "Focus a visible Chrome profile with at least one other visible profile open, then try again after any tab actions finish."
+        alert.informativeText = "Focus a visible Chrome profile with another visible, unpinned profile open, then try again after any tab actions finish."
         _ = present(alert)
     }
 

@@ -173,6 +173,16 @@ print("Quick Switcher fuzzy filter checks passed")
 let palette = QuickSwitcherModel()
 let workshop = Profile(dir: "Workshop", name: "Workshop", email: "", color: nil, accountName: nil)
 let choices = [personal, ada, workshop]
+var protectedWorkshop = workshop
+protectedWorkshop.settings.keepAwake = true
+palette.load(profiles: [personal, protectedWorkshop], openDirs: [personal.dir, workshop.dir],
+             focusedDir: personal.dir, sleeping: [:], chromeActive: true)
+palette.query = "sleep others"
+precondition(palette.results.isEmpty)
+palette.load(profiles: choices, openDirs: [personal.dir, workshop.dir],
+             focusedDir: personal.dir, sleeping: [:], chromeActive: true)
+palette.query = "sleep others"
+precondition(palette.selected?.id == .sleepOthers)
 palette.load(profiles: choices, openDirs: [personal.dir], focusedDir: personal.dir,
              sleeping: [:], chromeActive: true, shortcutLabels: [ada.dir: "⌥W"])
 precondition(palette.selectedIndex == 1 && palette.selectedProfile?.dir == ada.dir)

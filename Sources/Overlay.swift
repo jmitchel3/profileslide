@@ -223,7 +223,9 @@ final class Overlay {
         sidebarMissing = sidebar == nil
         let title = str(w, kAXTitleAttribute) ?? ""
         PinnedTabTracker.shared.noteFocusedWindow(w, title: title)
-        profileRecency.note(profileDir(forWindowTitle: title, loadProfiles()))
+        let focusedDir = profileDir(forWindowTitle: title, loadProfiles())
+        profileRecency.note(focusedDir)
+        noteProfileActivity(focusedDir)
         guard let f = sidebar, f.width > Self.minimumDotsWidth else { panel.orderOut(nil); return }
 
         let all = orderedProfiles(includeHidden: true)

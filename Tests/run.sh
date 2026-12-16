@@ -5,7 +5,7 @@ mkdir -p build/tests
 flags=(-swift-version 6 -strict-concurrency=complete -default-isolation MainActor -module-cache-path build/tests/module-cache)
 profiles=(Sources/KeyboardShortcut.swift Sources/Profiles.swift)
 sessions=("${profiles[@]}" Sources/SessionStore.swift Sources/TabTransactions.swift)
-swiftc "${flags[@]}" "${sessions[@]}" Sources/LinkRouting.swift Sources/ScrollGesture.swift \
+swiftc "${flags[@]}" "${sessions[@]}" Sources/LinkRouting.swift Sources/ScrollGesture.swift Sources/SleepPlan.swift \
     Sources/QuickSwitcherModel.swift Sources/PinnedTabLogic.swift Tests/main.swift -o build/tests/regressions
 build/tests/regressions
 swiftc "${flags[@]}" "${profiles[@]}" Sources/PromptInput.swift Tests/PromptInput/main.swift -o build/tests/prompt-input

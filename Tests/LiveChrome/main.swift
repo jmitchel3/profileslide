@@ -159,6 +159,26 @@ func checkColdHandoffs() async throws {
         return true
     }
     print("PASS  Blank New Tab opened in the requested Chrome profile.")
+    let beforeSleep = try instance.verifiedWindows()
+    guard beforeSleep.count == 2 else { throw SmokeFailure.check("Two windows before idle sleep") }
+    let ax = beforeSleep.map { describe($0, $0.id == original.id ? "Default" : "Profile 1") }
+    let profiles = [profile, Profile(dir: "Profile 1", name: "Work", email: "", color: nil, accountName: nil)]
+    let open = Set(ax.compactMap(\.dir))
+    let plan = SleepPlan(profiles: profiles, openDirs: open, focusedDir: ax[0].dir)
+    var timer = IdleProfileTracker()
+    try require(timer.next(in: plan, delay: .oneHour, now: 0) == nil, "No early sleep")
+    guard let idle = timer.next(in: plan, delay: .oneHour, now: 3600),
+          idle.dir == ax[1].dir else { throw SmokeFailure.check("Only background profile eligible") }
+    let map = WindowMap(ax: ax, windows: beforeSleep)
+    let capture = try ProfileCapture(dir: idle.dir, map: map, from: instance.events)
+    let keep = try map.window(at: 0)
+    _ = try instance.verifiedWindows()
+    try capture.sleep(in: instance.events, store: sessions, keepingFrontWindowID: keep.id)
+    let _: Bool = try await waitFor("idle sleep") { try capture.allClosed(in: instance.events) ? true : nil }
+    try require(instance.verifiedWindows().map(\.id) == [keep.id], "Kept the front window open")
+    let saved = try sessions.read()[idle.dir]
+    try require(saved?.sleeping == true && saved?.urls == capture.urls, "Background URLs saved")
+    print("PASS  Simulated one idle hour. Chrome closed only the background profile and kept its saved URLs.")
     try await instance.stop()
     running = nil
     print("PASS  Both links opened in separate windows when two profiles were launched from cold.")

@@ -31,9 +31,23 @@ enum SwipeSensitivity: String, CaseIterable, Identifiable {
     }
 }
 
+enum IdleSleepDelay: Int, CaseIterable {
+    case off = 0, oneHour = 60, twoHours = 120, fourHours = 240
+
+    var title: String {
+        switch self {
+        case .off: "Off"
+        case .oneHour: "After 1 hour"
+        case .twoHours: "After 2 hours"
+        case .fourHours: "After 4 hours"
+        }
+    }
+}
+
 struct AppPreferences: Equatable {
     var shortcuts = ShortcutBindings()
     var commandBarForNewTab = false
+    var idleSleep = IdleSleepDelay.off
     var syncWindowFrame = true
     var showSwitchHUD = true
     var hapticFeedback = true
@@ -49,6 +63,7 @@ struct AppPreferences: Equatable {
     init(json: [String: Any]) {
         shortcuts = ShortcutBindings(json: json)
         commandBarForNewTab = (json["commandBarForNewTab"] as? Bool) ?? false
+        idleSleep = IdleSleepDelay(rawValue: json["idleSleepMinutes"] as? Int ?? 0) ?? .off
         syncWindowFrame = (json["syncWindowFrame"] as? Bool) ?? true
         showSwitchHUD = (json["showSwitchHUD"] as? Bool) ?? true
         hapticFeedback = (json["hapticFeedback"] as? Bool) ?? true
@@ -63,6 +78,7 @@ struct AppPreferences: Equatable {
     var jsonFields: [String: Any] {
         shortcuts.jsonFields.merging([
             "commandBarForNewTab": commandBarForNewTab,
+            "idleSleepMinutes": idleSleep.rawValue,
             "syncWindowFrame": syncWindowFrame,
             "showSwitchHUD": showSwitchHUD,
             "hapticFeedback": hapticFeedback,
@@ -81,6 +97,7 @@ struct ConfigEntry {
     var match: String?
     var emoji = ""
     var hidden = false
+    var keepAwake = false
     var opens: OpenMode = .newTab
     var pages: [String] = []
 }
@@ -92,12 +109,14 @@ extension ConfigEntry {
         guard dir != nil || match?.isEmpty == false else { return nil }
         emoji = json["emoji"] as? String ?? ""
         hidden = json["hidden"] as? Bool ?? false
+        keepAwake = json["keepAwake"] as? Bool ?? false
         opens = OpenMode(rawValue: json["opens"] as? String ?? "") ?? .newTab
         pages = json["pages"] as? [String] ?? []
     }
 
     var json: [String: Any] {
         var result: [String: Any] = ["emoji": emoji, "hidden": hidden, "opens": opens.rawValue, "pages": pages]
+        if keepAwake { result["keepAwake"] = true }
         if let dir { result["dir"] = dir } else { result["match"] = match }
         return result
     }

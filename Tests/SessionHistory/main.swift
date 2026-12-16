@@ -102,6 +102,41 @@ precondition(!confirmed.permits("Home", in: plan("Home")))
 precondition(!confirmed.permits("Home", in: plan("Work", ["Work", "Closed"])))
 precondition(!confirmed.permits("Closed", in: plan("Work", open.union(["Closed"]))))
 
+var pinned = profiles
+pinned[1].settings.keepAwake = true
+let protectedPlan = SleepPlan(profiles: pinned, openDirs: open, focusedDir: "Work")
+precondition(protectedPlan == nil)
+precondition(!confirmed.permits("Home", in: protectedPlan))
+let multiple = SleepPlan(profiles: pinned, openDirs: open.union(["Closed"]), focusedDir: "Work")
+precondition(multiple?.targets.map(\.dir) == ["Closed"])
+precondition(SleepPlan(profiles: pinned, openDirs: open, focusedDir: "Home")?.targets.map(\.dir) == ["Work"])
+
+// Clock inputs are monotonic seconds. Exercise hours of idle time instantly.
+var idle = IdleProfileTracker()
+precondition(idle.next(in: confirmed, delay: .off, now: 0) == nil)
+precondition(idle.next(in: confirmed, delay: .oneHour, now: 5000) == nil)
+precondition(idle.next(in: confirmed, delay: .oneHour, now: 8599) == nil)
+precondition(idle.next(in: confirmed, delay: .oneHour, now: 8600)?.dir == "Home")
+precondition(!idle.isDue("Work", delay: .oneHour, now: 8600))
+precondition(!idle.isDue("Home", delay: .twoHours, now: 8600))
+idle.used("Home")
+precondition(!idle.isDue("Home", delay: .oneHour, now: 8600))
+precondition(idle.next(in: confirmed, delay: .oneHour, now: 8630) == nil)
+precondition(idle.next(in: confirmed, delay: .twoHours, now: 12230) == nil)
+precondition(idle.next(in: confirmed, delay: .twoHours, now: 19430)?.dir == "Home")
+precondition(idle.next(in: protectedPlan, delay: .twoHours, now: 19431) == nil)
+precondition(idle.next(in: confirmed, delay: .twoHours, now: 25000) == nil)
+precondition(idle.next(in: plan("Home"), delay: .twoHours, now: 32200) == nil)
+precondition(idle.next(in: confirmed, delay: .twoHours, now: 32300) == nil)
+precondition(idle.next(in: confirmed, delay: .off, now: 40000) == nil)
+precondition(idle.next(in: confirmed, delay: .twoHours, now: 50000) == nil)
+let allOpen = plan("Work", open.union(["Closed"]))
+precondition(idle.next(in: allOpen, delay: .fourHours, now: 60000) == nil)
+precondition(idle.next(in: allOpen, delay: .fourHours, now: 74400)?.dir == "Home")
+idle.used("Home")
+precondition(idle.next(in: allOpen, delay: .fourHours, now: 74430)?.dir == "Closed")
+print("Idle sleep opt-in, thresholds, Keep Awake, focus changes, interval changes and retries passed")
+
 // Defensive check at the last possible point if focus changes during a
 // multi-window transaction. A partial close always leaves recovery URLs.
 final class FakeChrome: TabBrowser {
