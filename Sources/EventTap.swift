@@ -88,5 +88,5 @@ func installTap() {
     let src = CFMachPortCreateRunLoopSource(nil, tap, 0)
     CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
     CGEvent.tapEnable(tap: tap, enable: true)
-    log("event tap installed; swipe sidebar, press ⌃1–⌃9, ⌃←/⌃→, or ⌃Space / ⌥⌃Space")
+    log("event tap installed")
 }

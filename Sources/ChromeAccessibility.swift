@@ -1,8 +1,6 @@
 import Cocoa
 import ApplicationServices
 
-let chromeBundleID = "com.google.Chrome"
-
 let systemWide = AXUIElementCreateSystemWide()
 
 func attr(_ e: AXUIElement, _ a: String) -> AnyObject? {

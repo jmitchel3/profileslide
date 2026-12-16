@@ -32,10 +32,8 @@ enum SwipeSensitivity: String, CaseIterable, Identifiable {
 }
 
 struct AppPreferences: Equatable {
-    var controlNumberShortcuts = true
-    var arrowShortcuts = true
-    var quickSwitcherEnabled = true
-    var globalQuickSwitcherEnabled = true
+    var shortcuts = ShortcutBindings()
+    var commandBarForNewTab = false
     var syncWindowFrame = true
     var showSwitchHUD = true
     var hapticFeedback = true
@@ -49,10 +47,8 @@ struct AppPreferences: Equatable {
     init() {}
 
     init(json: [String: Any]) {
-        controlNumberShortcuts = (json["controlNumberShortcuts"] as? Bool) ?? true
-        arrowShortcuts = (json["arrowShortcuts"] as? Bool) ?? true
-        quickSwitcherEnabled = (json["quickSwitcherEnabled"] as? Bool) ?? true
-        globalQuickSwitcherEnabled = (json["globalQuickSwitcherEnabled"] as? Bool) ?? true
+        shortcuts = ShortcutBindings(json: json)
+        commandBarForNewTab = (json["commandBarForNewTab"] as? Bool) ?? false
         syncWindowFrame = (json["syncWindowFrame"] as? Bool) ?? true
         showSwitchHUD = (json["showSwitchHUD"] as? Bool) ?? true
         hapticFeedback = (json["hapticFeedback"] as? Bool) ?? true
@@ -65,11 +61,8 @@ struct AppPreferences: Equatable {
     }
 
     var jsonFields: [String: Any] {
-        [
-            "controlNumberShortcuts": controlNumberShortcuts,
-            "arrowShortcuts": arrowShortcuts,
-            "quickSwitcherEnabled": quickSwitcherEnabled,
-            "globalQuickSwitcherEnabled": globalQuickSwitcherEnabled,
+        shortcuts.jsonFields.merging([
+            "commandBarForNewTab": commandBarForNewTab,
             "syncWindowFrame": syncWindowFrame,
             "showSwitchHUD": showSwitchHUD,
             "hapticFeedback": hapticFeedback,
@@ -79,7 +72,7 @@ struct AppPreferences: Equatable {
             "showMenuBarItem": showMenuBarItem,
             "lockPinnedTabs": lockPinnedTabs,
             "lockTabGroups": lockTabGroups,
-        ]
+        ]) { _, value in value }
     }
 }
 
@@ -158,14 +151,10 @@ func adjacentProfileIndex(in visible: [Profile], direction: Int, pending: String
 }
 
 enum ClosedProfileAction: Equatable {
-    case open, ask(shortcut: Int?)
+    case open, ask(shortcut: String?)
 
-    init(selecting dir: String, at index: Int, pending: String?, shortcutsEnabled: Bool, confirmClosed: Bool = true) {
-        if !confirmClosed || dir == pending {
-            self = .open
-        } else {
-            self = .ask(shortcut: shortcutsEnabled && index < 9 ? index + 1 : nil)
-        }
+    init(selecting dir: String, pending: String?, shortcut: String?, confirmClosed: Bool = true) {
+        self = !confirmClosed || dir == pending ? .open : .ask(shortcut: shortcut)
     }
 }
 

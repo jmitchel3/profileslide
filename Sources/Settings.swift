@@ -29,12 +29,14 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    /// ⌃ number for each visible profile, by position.
-    var shortcutNumbers: [String: Int] {
-        var out: [String: Int] = [:]
-        for (i, r) in rows.filter({ !$0.hidden }).enumerated() where i < 9 { out[r.id] = i + 1 }
-        return out
+    var shortcutLabels: [String: String] {
+        var labels: [String: String] = [:]
+        for (i, row) in rows.filter({ !$0.hidden }).enumerated() {
+            labels[row.id] = prefs.shortcuts.profileKey(dir: row.id, index: i)?.label
+        }
+        return labels
     }
+
     @Published var sidebarMissing = false
     @Published var accessibilityAllowed = AXIsProcessTrusted()
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled {
@@ -174,7 +176,7 @@ struct EmojiPicker: View {
 
 struct ProfileRow: View {
     @Binding var row: SettingsModel.Row
-    var shortcut: Int?
+    var shortcut: String?
     var onDetails: () -> Void = {}
     @State private var picking = false
 
@@ -203,8 +205,8 @@ struct ProfileRow: View {
             }
             .buttonStyle(.plain)
             .help("Choose what this profile opens with")
-            if let n = shortcut {
-                Text("⌃\(n)")
+            if let shortcut {
+                Text(shortcut)
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6).padding(.vertical, 2)
@@ -246,6 +248,7 @@ struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     @State private var dragging: String?
     @State private var editing: String?
+    @State private var editingShortcuts = false
 
     private func move(_ id: String, by delta: Int) {
         guard let i = model.rows.firstIndex(where: { $0.id == id }) else { return }
@@ -276,9 +279,9 @@ struct SettingsView: View {
                         Button("Retry") { model.save() }
                     }
                 }
-                let numbers = model.prefs.controlNumberShortcuts ? model.shortcutNumbers : [:]
+                let labels = model.shortcutLabels
                 ForEach($model.rows) { $row in
-                    ProfileRow(row: $row, shortcut: numbers[row.id], onDetails: { editing = row.id })
+                    ProfileRow(row: $row, shortcut: labels[row.id], onDetails: { editing = row.id })
                         .opacity(dragging == row.id ? 0.4 : 1)
                         .onDrag {
                             dragging = row.id
@@ -314,14 +317,31 @@ struct SettingsView: View {
             }
 
             Section {
-                Toggle("Jump to profile with ⌃1 – ⌃9", isOn: $model.prefs.controlNumberShortcuts)
-                Toggle("Cycle adjacent profiles with ⌃← / ⌃→", isOn: $model.prefs.arrowShortcuts)
-                Toggle("Quick Switcher in Chrome (⌃Space)", isOn: $model.prefs.quickSwitcherEnabled)
-                Toggle("Global Quick Switcher from any app (⌥⌃Space)", isOn: $model.prefs.globalQuickSwitcherEnabled)
+                LabeledContent("Keyboard shortcuts") {
+                    Button("Customize…") { editingShortcuts = true }
+                }
+                Toggle("Open the Command Bar with ⌘T", isOn: $model.prefs.commandBarForNewTab)
+                if let shortcut = model.prefs.shortcuts.keys[.switcher] {
+                    LabeledContent("Command Bar in Chrome", value: shortcut.label)
+                }
+                if let shortcut = model.prefs.shortcuts.keys[.global] {
+                    LabeledContent("Command Bar in any app", value: shortcut.label)
+                }
             } header: {
-                Text("Keyboard")
+                Text("Command Bar & Shortcuts")
             } footer: {
-                Text("Type to filter profiles. Press ↩ to switch or ⇧↩ to move the active tab. Esc and ⌘W dismiss Quick Switcher.")
+                Text("Search profiles and tabs. Press ↩ to open a result or ⌘↩ to open a URL or search Google. Enabling ⌘T replaces New Tab in supported Chrome windows.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section {
+                LabeledContent("Open links in a specific Chrome profile") {
+                    Button("Link Routing…") { LinkRouter.shared.openSettings() }
+                }
+            } header: {
+                Text("Links")
+            } footer: {
+                Text("Choose profiles by website and set a fallback for links from other apps.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
@@ -367,6 +387,7 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .onDrop(of: [.text], isTargeted: nil) { _ in dragging = nil; return true } // drag ended outside a row
         .frame(width: 560, height: 680)
+        .sheet(isPresented: $editingShortcuts) { ShortcutEditor(model: model) }
         .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
             if let id = editing, let i = model.rows.firstIndex(where: { $0.id == id }) {
                 ProfileDetailView(row: $model.rows[i], onDone: { editing = nil })
@@ -382,7 +403,7 @@ var settingsModel: SettingsModel?
 
 func hideDockIfWindowsClosed() {
     DispatchQueue.main.async {
-        if settingsWindow?.isVisible != true && SetupGuide.shared.window?.isVisible != true {
+        if settingsWindow?.isVisible != true && SetupGuide.shared.window?.isVisible != true && !LinkRouter.shared.settingsVisible {
             NSApp.setActivationPolicy(.accessory)
         }
     }
@@ -421,7 +442,7 @@ func snapshot(_ which: String, to path: String) {
     let profiles = orderedProfiles()
     var dotsPanel: NSPanel?
     if which == "prompt", let first = profiles.first {
-        OpenPrompt.shared.show(first, shortcut: 3, over: nil)
+        OpenPrompt.shared.show(first, shortcut: "⌃3", over: nil)
     } else if which == "switcher" {
         QuickSwitcher.shared.show(global: true, previewProfiles: profiles)
     } else if which == "hud", let first = profiles.first {
@@ -483,7 +504,7 @@ struct ProfileDetailView: View {
         switch row.opens {
         case .newTab: return "Chrome opens this profile the way it normally does."
         case .lastSession: return "Reopens the tabs this profile had the last time it was open. Tabs are saved every 30 seconds while Chrome is in front, and when you switch away."
-        case .pages: return "Opens these pages, in this order, whenever this profile is opened from a dot or ⌃ number."
+        case .pages: return "Opens these pages, in this order, whenever this profile is opened from a dot or shortcut."
         }
     }
 
@@ -506,6 +527,18 @@ struct ProfileDetailView: View {
                     }
                 } footer: {
                     Text(footer).font(.footnote).foregroundStyle(.secondary)
+                }
+                Section {
+                    Button("Session History…") {
+                        guard let profile = orderedProfiles(includeHidden: true).first(where: { $0.dir == row.id }) else { return }
+                        showSessionHistory(for: profile) {
+                            isOpen = openProfileDirs().contains(row.id)
+                            reloadSession()
+                        }
+                    }
+                    .disabled(busy)
+                } footer: {
+                    Text("Review saved URLs and restore missing pages from an earlier snapshot.")
                 }
                 if let saved = session, saved.sleeping {
                     Section("Saved for restore") {

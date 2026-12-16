@@ -2,7 +2,7 @@ import Foundation
 
 // Chrome's scripting.sdef exposes IDs for both windows and tabs. Address the
 // chosen process directly. A bundle ID can also resolve to a test browser.
-nonisolated struct ChromeEvents: TabBrowser {
+nonisolated struct ChromeEvents: TabSelector {
     let pid: pid_t
     private typealias Descriptor = NSAppleEventDescriptor
 
@@ -36,10 +36,11 @@ nonisolated struct ChromeEvents: TabBrowser {
     }
 
     @discardableResult
-    private func send(_ action: String, to ref: Descriptor) throws -> Descriptor? {
+    private func send(_ action: String, to ref: Descriptor, value: Descriptor? = nil) throws -> Descriptor? {
         let event = Descriptor(eventClass: code("core"), eventID: code(action),
                                targetDescriptor: Descriptor(processIdentifier: pid), returnID: -1, transactionID: 0)
         event.setParam(ref, forKeyword: code("----"))
+        if let value { event.setParam(value, forKeyword: code("data")) }
         let reply: Descriptor
         do {
             reply = try event.sendEvent(options: [.waitForReply, .canInteract], timeout: 5)
@@ -80,8 +81,14 @@ nonisolated struct ChromeEvents: TabBrowser {
                   let url = item.forKeyword(code("URL "))?.stringValue, !url.isEmpty else {
                 throw TabError.incomplete
             }
-            return ChromeTab(id: id, url: url)
+            return ChromeTab(id: id, url: url, title: item.forKeyword(code("pnam"))?.stringValue ?? "")
         }
+    }
+
+    func selectTab(at index: Int, in windowID: String) throws {
+        // The scripting dictionary exposes a writable, one-based active tab index.
+        let property = try object("prop", "prop", Descriptor(typeCode: code("acTI")), in: window(windowID))
+        try send("setd", to: property, value: Descriptor(int32: Int32(index + 1)))
     }
 
     func closeWindow(id: String) throws {

@@ -58,10 +58,14 @@ final class DotsView: NSView {
         let color: NSColor?
         let emoji: String
         let isOpen: Bool
+        let sleeping: Bool
         let active: Bool
     }
     private var profiles: [Profile] = []
     private var dots: [Dot] = []
+    private var sleepCache = SleepingProfileCache()
+    private let moon = NSImage(systemSymbolName: "moon.fill", accessibilityDescription: "Sleeping")?
+        .withSymbolConfiguration(.init(paletteColors: [.systemIndigo]))
     private var hoveredIndex: Int? { didSet { if hoveredIndex != oldValue { canvas.needsDisplay = true } } }
     private var trackingArea: NSTrackingArea?
     private let pillBackdrop = NSVisualEffectView()
@@ -109,9 +113,11 @@ final class DotsView: NSView {
 
     func update(_ profiles: [Profile], windows: WindowProfiles) {
         self.profiles = profiles // click targets track configuration even when the dots look identical
-        let next = profiles.map {
-            Dot(color: $0.color, emoji: $0.settings.emoji,
-                isOpen: windows.openDirs.contains($0.dir), active: windows.focusedDir == $0.dir)
+        let sleeping = sleepCache.read()
+        let next = profiles.map { profile in
+            let isOpen = windows.openDirs.contains(profile.dir)
+            return Dot(color: profile.color, emoji: profile.settings.emoji, isOpen: isOpen,
+                       sleeping: !isOpen && sleeping.contains(profile.dir), active: windows.focusedDir == profile.dir)
         }
         if let h = hoveredIndex, !profiles.indices.contains(h) { hoveredIndex = nil }
         updateBackdropFrame()
@@ -185,10 +191,8 @@ final class DotsView: NSView {
                 return "Move tab → \(p.name)"
             }
             var parts = [p.name]
-            if preferences().controlNumberShortcuts && h < 9 {
-                parts.append("⌃\(h + 1)")
-            }
-            if !isOpen { parts.append("closed") }
+            if let shortcut = profileShortcutLabel(for: p.dir, index: h) { parts.append(shortcut) }
+            if !isOpen { parts.append(dots[h].sleeping ? "sleeping" : "closed") }
             return parts.joined(separator: " · ")
         }
         return label
@@ -224,6 +228,16 @@ final class DotsView: NSView {
                 img.draw(in: CGRect(x: round(c.x - sz.width / 2), y: round(c.y - sz.height / 2),
                                     width: sz.width, height: sz.height),
                          from: .zero, operation: .sourceOver, fraction: alpha)
+                if dots[i].sleeping {
+                    let badge = CGRect(x: c.x + min(2, effectiveSpacing / 2 - 10), y: c.y - 11, width: 10, height: 10)
+                    NSColor.windowBackgroundColor.setFill()
+                    NSBezierPath(ovalIn: badge).fill()
+                    moon?.draw(in: badge.insetBy(dx: 1, dy: 1))
+                }
+                continue
+            }
+            if dots[i].sleeping, let moon {
+                moon.draw(in: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12))
                 continue
             }
             let d = active ? activeDot : (hovered ? dot + 1.5 : dot)
@@ -266,8 +280,9 @@ final class DotsView: NSView {
         if let i = dotIndex(at: p), profiles.indices.contains(i), dots.indices.contains(i) {
             let target = profiles[i]
             let dotState = dots[i]
+            let verb = dotState.isOpen ? "Switch to" : (dotState.sleeping ? "Wake" : "Open")
             let switchItem = menu.addItem(
-                withTitle: dotState.isOpen ? "Switch to \(target.name)" : "Open \(target.name)",
+                withTitle: "\(verb) \(target.name)",
                 action: #selector(contextSwitchProfile(_:)), keyEquivalent: "")
             switchItem.target = self; switchItem.representedObject = target.dir
 
@@ -285,7 +300,23 @@ final class DotsView: NSView {
             }
             menu.addItem(.separator())
         }
-        menu.addItem(withTitle: "Quick Switcher…", action: #selector(openQuickSwitcher), keyEquivalent: "").target = self
+        if dots.contains(where: \.active) {
+            let rule = menu.addItem(withTitle: "Always Open This Site In", action: nil, keyEquivalent: "")
+            let destinations = NSMenu()
+            for profile in profiles {
+                let duplicate = profiles.contains { $0.name == profile.name && $0.dir != profile.dir }
+                let title = duplicate ? "\(profile.name) (\(profile.dir))" : profile.name
+                let item = destinations.addItem(withTitle: title, action: #selector(routeSite(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = profile.dir
+            }
+            rule.submenu = destinations
+            if dots.contains(where: { $0.isOpen && !$0.active }) {
+                menu.addItem(withTitle: "Sleep Other Profiles…", action: #selector(sleepOthers), keyEquivalent: "").target = self
+            }
+            menu.addItem(.separator())
+        }
+        menu.addItem(withTitle: "Command Bar…", action: #selector(openQuickSwitcher), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit \(appDisplayName)", action: #selector(quit), keyEquivalent: "").target = self
@@ -309,6 +340,14 @@ final class DotsView: NSView {
               let p = profiles.first(where: { $0.dir == dir }) else { return }
         sleepProfile(p)
     }
+
+    @objc private func routeSite(_ sender: NSMenuItem) {
+        guard let dir = sender.representedObject as? String,
+              let profile = orderedProfiles().first(where: { $0.dir == dir }) else { return }
+        LinkRouter.shared.addRuleForCurrentSite(to: profile)
+    }
+
+    @objc private func sleepOthers() { sleepOtherProfiles() }
 
     @objc func openQuickSwitcher() { QuickSwitcher.shared.show(global: false) }
     @objc func openSettings() { showSettings() }

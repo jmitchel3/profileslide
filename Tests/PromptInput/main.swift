@@ -4,10 +4,14 @@ import Cocoa
 struct Browser { var isActive = true }
 var chromeActive = true
 func chromeApp() -> Browser? { Browser(isActive: chromeActive) }
-func shortcutsEnabled() -> Bool { true }
-func arrowShortcutsEnabled() -> Bool { true }
-func quickSwitcherEnabled() -> Bool { true }
-func globalQuickSwitcherEnabled() -> Bool { true }
+var prefs = AppPreferences()
+func preferences() -> AppPreferences { prefs }
+var recording = false
+func isRecordingShortcut() -> Bool { recording }
+var canReplace = true
+func canReplaceNewTab() -> Bool { canReplace }
+var previousCount = 0
+func switchToPreviousProfile() { previousCount += 1 }
 var pinnedTabsLocked = true
 var tabGroupsLocked = true
 func lockPinnedTabsEnabled() -> Bool { pinnedTabsLocked }
@@ -24,7 +28,9 @@ func handleLockedTabMiddleClick(at point: CGPoint) -> Bool {
     lockedMiddleClickPoints.append(point)
     return middleClickHitsLocked
 }
-func orderedProfiles() -> [String] { ["Work", "Home"] }
+struct TestProfile { let dir: String }
+var testDirs = ["Work", "Home"]
+func orderedProfiles() -> [TestProfile] { testDirs.map(TestProfile.init) }
 
 var switchedDirections: [Int] = []
 func switchProfile(direction: Int) { switchedDirections.append(direction) }
@@ -47,6 +53,12 @@ final class QuickSwitcher {
     var selectionMoves: [Int] = []
     var query = ""
     var confirmedMoveTab: Bool?
+    var newTabCount = 0
+    var webCount = 0
+    var allSelected = false
+    func showForNewTab() { newTabCount += 1; isVisible = true }
+    func selectAll() { allSelected = true }
+    func confirmWebAction() { webCount += 1; dismiss() }
     func toggle(global: Bool) { lastGlobal = global; isVisible.toggle() }
     func dismiss() { isVisible = false }
     func moveSelection(by delta: Int) { selectionMoves.append(delta) }
@@ -56,7 +68,13 @@ final class QuickSwitcher {
     func receivesMouseDown(_ event: CGEvent) -> Bool { isVisible && clickInside }
 }
 
-func selectProfile(at index: Int, in profiles: [String]) { OpenPrompt.shared.isVisible = true }
+var selectedDir: String?
+var selectedKey: String?
+func selectProfile(at index: Int, in profiles: [TestProfile], pressed: KeyChord?) {
+    selectedKey = pressed?.label
+    selectedDir = profiles[index].dir
+    OpenPrompt.shared.isVisible = true
+}
 
 func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) -> CGEvent {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
@@ -194,8 +212,57 @@ DispatchQueue.main.async {
         precondition(prompt.isVisible && handleKey(enter) == nil && prompt.confirmations == 1)
         prompt.isVisible = true
         precondition(handleKey(key(53)) == nil && !prompt.isVisible && prompt.confirmations == 1)
-        print("Prompt input replays passed")
-        exit(0)
+        runShortcutTests()
+    }
+}
+func runShortcutTests() {
+    let cmdT = key(17, .maskCommand)
+    precondition(handleKey(cmdT) === cmdT)
+    prefs.commandBarForNewTab = true
+    canReplace = false
+    precondition(handleKey(cmdT) === cmdT)
+    canReplace = true
+    chromeActive = false
+    precondition(handleKey(cmdT) === cmdT)
+    chromeActive = true
+    recording = true
+    precondition(handleKey(globalToggle) === globalToggle)
+    recording = false
+    precondition(handleKey(cmdT) == nil)
+    DispatchQueue.main.async {
+        precondition(switcher.newTabCount == 1 && switcher.isVisible)
+        precondition(handleKey(key(0, .maskCommand)) == nil && switcher.allSelected)
+        precondition(handleKey(key(36, .maskCommand)) == nil && switcher.webCount == 1 && !switcher.isVisible)
+        prefs.shortcuts.numbers = .option
+        prefs.shortcuts.keys[.profile("Work")] = KeyChord(13, .maskAlternate)
+        prefs.shortcuts.keys[.profile("Hidden")] = KeyChord(4, .maskAlternate)
+        prefs.shortcuts.keys[.left] = KeyChord(123, [.maskControl, .maskShift])
+        prefs.shortcuts.keys[.global] = KeyChord(49, [.maskCommand, .maskShift])
+        prefs.shortcuts.keys[.switcher] = nil
+        for event in [shortcut, globalToggle, key(49, .maskControl), key(4, .maskAlternate), key(123, .maskControl)] {
+            precondition(handleKey(event) === event)
+        }
+        precondition(handleKey(key(123, [.maskControl, .maskShift])) == nil)
+        let previous = key(50, .maskControl)
+        precondition(handleKey(previous) == nil)
+        previous.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+        precondition(handleKey(previous) == nil)
+        testDirs.reverse()
+        precondition(handleKey(key(13, .maskAlternate)) == nil)
+        DispatchQueue.main.async {
+            precondition(previousCount == 1 && switchedDirections.last == -1 && selectedDir == "Work" && selectedKey == "⌥W")
+            precondition(handleKey(key(18, [.maskAlternate, .maskAlphaShift])) == nil)
+            DispatchQueue.main.async {
+                precondition(selectedDir == "Home" && selectedKey == "⌥1")
+                chromeActive = false
+                precondition(handleKey(key(49, [.maskCommand, .maskShift])) == nil)
+                DispatchQueue.main.async {
+                    precondition(switcher.isVisible && switcher.lastGlobal == true)
+                    print("Prompt, custom bindings, previous profile and opt-in New Tab input replays passed")
+                    exit(0)
+                }
+            }
+        }
     }
 }
 dispatchMain()

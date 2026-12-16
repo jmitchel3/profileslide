@@ -57,11 +57,12 @@ print("Swipe navigation checks passed")
 
 // Swipes and shortcuts use the same decision when the selected profile has no window.
 func selectClosed(_ dir: String, index: Int = 1, pending: String? = nil, shortcuts: Bool = true) -> ClosedProfileAction {
-    ClosedProfileAction(selecting: dir, at: index, pending: pending, shortcutsEnabled: shortcuts)
+    let key = shortcuts ? ShortcutBindings().profileKey(dir: dir, index: index)?.label : nil
+    return ClosedProfileAction(selecting: dir, pending: pending, shortcut: key)
 }
-precondition(selectClosed(grace.dir) == .ask(shortcut: 2))
+precondition(selectClosed(grace.dir) == .ask(shortcut: "⌃2"))
 precondition(selectClosed(grace.dir, pending: grace.dir) == .open)
-precondition(selectClosed(personal.dir, index: 2, pending: grace.dir) == .ask(shortcut: 3))
+precondition(selectClosed(personal.dir, index: 2, pending: grace.dir) == .ask(shortcut: "⌃3"))
 precondition(selectClosed(grace.dir, shortcuts: false) == .ask(shortcut: nil))
 precondition(selectClosed(grace.dir, index: 9) == .ask(shortcut: nil))
 print("Closed profile prompt checks passed")
@@ -149,7 +150,7 @@ prefs.lockPinnedTabs = false
 prefs.lockTabGroups = false
 let decodedPrefs = AppPreferences(json: prefs.jsonFields)
 precondition(decodedPrefs == prefs)
-precondition(ClosedProfileAction(selecting: grace.dir, at: 1, pending: nil, shortcutsEnabled: true, confirmClosed: false) == .open)
+precondition(ClosedProfileAction(selecting: grace.dir, pending: nil, shortcut: "⌃2", confirmClosed: false) == .open)
 print("Preferences checks passed")
 
 // Fuzzy Quick Switcher filtering.
@@ -173,32 +174,96 @@ let palette = QuickSwitcherModel()
 let workshop = Profile(dir: "Workshop", name: "Workshop", email: "", color: nil, accountName: nil)
 let choices = [personal, ada, workshop]
 palette.load(profiles: choices, openDirs: [personal.dir], focusedDir: personal.dir,
-             sleepingDirs: [], chromeActive: true, showShortcuts: true)
+             sleeping: [:], chromeActive: true, shortcutLabels: [ada.dir: "⌥W"])
 precondition(palette.selectedIndex == 1 && palette.selectedProfile?.dir == ada.dir)
 precondition(palette.canMoveTab(to: ada) && !palette.canMoveTab(to: personal))
 palette.query = "work"
 precondition(palette.selectedIndex == 0 && palette.selectedProfile?.dir == ada.dir)
-precondition(palette.shortcutNumber(for: ada.dir) == 2)
+precondition(palette.shortcutLabels[ada.dir] == "⌥W")
 palette.moveSelection(by: -1)
 precondition(palette.selectedProfile?.dir == workshop.dir)
 palette.query = " WORK "
 precondition(palette.selectedProfile?.dir == ada.dir)
 palette.query = "nobody matching"
 palette.moveSelection(by: 1)
-precondition(palette.filtered.isEmpty && palette.selectedProfile == nil)
+precondition(palette.results.isEmpty && palette.selectedProfile == nil)
 palette.query = " "
 precondition(palette.selectedIndex == 1)
 palette.load(profiles: choices, openDirs: [], focusedDir: workshop.dir,
-             sleepingDirs: [ada.dir], chromeActive: false, showShortcuts: false)
-precondition(palette.selectedProfile?.dir == personal.dir && palette.shortcutNumber(for: ada.dir) == nil)
+             sleeping: [ada.dir: ["https://work.test/"]], chromeActive: false)
+precondition(palette.selectedProfile?.dir == personal.dir && palette.shortcutLabels[ada.dir] == nil)
 precondition(!palette.canMoveTab(to: personal))
 palette.load(profiles: choices, openDirs: [], focusedDir: nil,
-             sleepingDirs: [], chromeActive: true, showShortcuts: true)
+             sleeping: [:], chromeActive: true)
 precondition(!palette.canMoveTab(to: workshop))
 palette.load(profiles: [], openDirs: [], focusedDir: nil,
-             sleepingDirs: [], chromeActive: false, showShortcuts: true)
+             sleeping: [:], chromeActive: false)
 precondition(palette.selectedProfile == nil)
 print("Quick Switcher selection checks passed")
+
+// Profile switching must work before Automation replies. An explicit selection
+// stays selected if late tab matches arrive above it.
+var hidden = grace
+hidden.settings.hidden = true
+let asleep = "https://design.test/brief?document=123"
+let live = OpenTab(dir: workshop.dir, windowID: "w",
+                   tab: ChromeTab(id: "t", url: "https://team.test/specs", title: "Brief for review"))
+let duplicate = OpenTab(dir: personal.dir, windowID: "p",
+                        tab: ChromeTab(id: "u", url: live.tab.url, title: live.tab.title))
+palette.load(profiles: choices + [hidden], openDirs: [personal.dir, workshop.dir, hidden.dir],
+             focusedDir: personal.dir, sleeping: [ada.dir: [asleep, asleep], personal.dir: [asleep],
+                                                  hidden.dir: [asleep]], chromeActive: true, previousDir: workshop.dir)
+precondition(palette.selectedProfile?.dir == workshop.dir)
+precondition(palette.sleepingDirs == [ada.dir])
+palette.query = "brief"
+precondition(palette.selected?.id == .sleeping(ada.dir, asleep))
+palette.moveSelection(by: 1)
+palette.receive([live, duplicate, OpenTab(dir: hidden.dir, windowID: "hidden", tab: live.tab)])
+precondition(palette.results.map(\.id) == [.tab("w", "t"), .tab("p", "u"), .sleeping(ada.dir, asleep)])
+precondition(palette.selected?.id == .sleeping(ada.dir, asleep))
+palette.query = "ReViEw specs"
+precondition(palette.selected?.id == .tab("w", "t"))
+precondition(palette.selectedProfile == nil)
+palette.query = "work"
+precondition(palette.selectedProfile?.dir == ada.dir)
+palette.query = "sleep other"
+precondition(palette.selected?.id == .sleepOthers)
+palette.query = "sleep others"
+precondition(palette.selected?.id == .sleepOthers)
+palette.query = "other"
+precondition(palette.selected?.id != .sleepOthers)
+palette.query = "no matching tab or profile"
+precondition(palette.selected == nil && palette.webAction != nil)
+palette.selectAll()
+palette.appendText("Team.test")
+precondition(palette.query == "Team.test" && palette.selected?.id == .tab("w", "t"))
+palette.selectAll()
+palette.backspace()
+precondition(palette.query.isEmpty && palette.selectedProfile?.dir == workshop.dir)
+palette.load(profiles: choices, openDirs: [personal.dir], focusedDir: personal.dir,
+             sleeping: [:], chromeActive: true, previousDir: workshop.dir)
+precondition(palette.selectedProfile?.dir == ada.dir)
+palette.query = "brief"
+precondition(palette.results.isEmpty)
+palette.load(profiles: choices, openDirs: [personal.dir], focusedDir: personal.dir,
+             sleeping: [:], chromeActive: true, newTabMode: true)
+precondition(palette.selected?.id == .newTab && palette.selected?.action == "New tab")
+palette.query = "hello world"
+precondition(palette.selected?.id == .newTab && palette.selected?.action == "Search Google")
+palette.query = "https://team.test/specs"
+precondition(palette.selected?.action == "Open URL")
+precondition(NewTabAction("team.test/specs") == .address(URL(string: "https://team.test/specs")!))
+precondition(NewTabAction("localhost:8000/") == .address(URL(string: "https://localhost:8000/")!))
+precondition(NewTabAction("file:///tmp/sample") == nil)
+precondition(NewTabAction("javascript:alert(1)") == nil)
+precondition(NewTabAction("https://name:password@team.test/") == nil)
+precondition(NewTabAction("https://") == nil)
+precondition(NewTabAction("https://team.test:65536") == nil)
+precondition(NewTabAction("C++ & Swift #1")?.urls.first?.absoluteString ==
+             "https://www.google.com/search?q=C%2B%2B%20%26%20Swift%20%231")
+precondition(SwitcherResult.displayAddress(asleep) == "design.test/brief")
+precondition(SwitcherResult.displayAddress("https://user@host.test/file?q=test#top") == "host.test/file")
+print("Command Bar profile history, search, privacy, keyboard editing and new tab checks passed")
 
 // Unified Window Mode same-display frame sync logic.
 let screen1 = CGRect(x: 0, y: 0, width: 1512, height: 982)

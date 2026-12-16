@@ -1,15 +1,14 @@
-// ⌃1–⌃9 jump to the Nth visible profile while Chrome is frontmost.
-// A closed profile asks first ("Open X?"); another ⌃ number skips the question,
-// the same ⌃ number again (or Return) opens it, Esc cancels.
+// Press the same shortcut again or Return to open a closed profile.
+// Swipes advertise the preferred shortcut. Key presses echo the actual key.
 
 import SwiftUI
 
-func selectProfile(at index: Int, in profiles: [Profile]) {
+func selectProfile(at index: Int, in profiles: [Profile], pressed: KeyChord? = nil) {
     let target = profiles[index]
     let prefs = preferences()
-    let action = ClosedProfileAction(selecting: target.dir, at: index, pending: OpenPrompt.shared.profile?.dir,
-                                     shortcutsEnabled: prefs.controlNumberShortcuts,
-                                     confirmClosed: prefs.confirmClosedProfiles)
+    let key = pressed ?? prefs.shortcuts.profileKey(dir: target.dir, index: index)
+    let action = ClosedProfileAction(selecting: target.dir, pending: OpenPrompt.shared.profile?.dir,
+                                     shortcut: key?.label, confirmClosed: prefs.confirmClosedProfiles)
     activateProfile(target, ifClosed: action)
 }
 
@@ -44,7 +43,7 @@ final class OpenPrompt {
     }
 
     /// `windowFrame` is in AX coordinates (top-left origin).
-    func show(_ p: Profile, shortcut: Int?, over windowFrame: CGRect?) {
+    func show(_ p: Profile, shortcut: String?, over windowFrame: CGRect?) {
         profile = p
         let view = OpenPromptView(profile: p, emoji: p.settings.emoji, shortcut: shortcut,
                                   onOpen: { [weak self] in self?.confirm() },
@@ -134,7 +133,7 @@ struct PillButtonStyle: ButtonStyle {
 struct OpenPromptView: View {
     let profile: Profile
     let emoji: String
-    let shortcut: Int?
+    let shortcut: String?
     let onOpen: () -> Void
     let onCancel: () -> Void
     @State private var shown = false
@@ -178,7 +177,7 @@ struct OpenPromptView: View {
                 }
                 .buttonStyle(PillButtonStyle(fill: nil))
                 Button(action: onOpen) {
-                    HStack(spacing: 6) { Text("Open"); Keycap(text: shortcut.map { "⌃\($0)" } ?? "↩", onColor: true) }
+                    HStack(spacing: 6) { Text("Open"); Keycap(text: shortcut ?? "↩", onColor: true) }
                 }
                 .buttonStyle(PillButtonStyle(fill: buttonFill))
             }

@@ -24,8 +24,15 @@ nonisolated enum TabError: Error, Equatable {
 nonisolated struct ChromeTab: Equatable, Sendable {
     let id: String
     let url: String
+    var title = ""
 
     var isNewTab: Bool { url == "chrome://newtab/" || url == "chrome://newtab" }
+
+    // Titles are display metadata. A badge counter or loading title can
+    // change between the two identity checks made by Sleep or Move.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.url == rhs.url
+    }
 }
 
 nonisolated struct AXWindowDescriptor: Equatable, Sendable {
@@ -54,6 +61,10 @@ nonisolated protocol TabBrowser {
     func tabs(in windowID: String) throws -> [ChromeTab]
     func closeWindow(id: String) throws
     func closeTab(id: String, in windowID: String) throws
+}
+
+nonisolated protocol TabSelector: TabBrowser {
+    func selectTab(at index: Int, in windowID: String) throws
 }
 
 // No z-order fallback. Both directions must be unique, including against other
@@ -93,6 +104,56 @@ nonisolated struct WindowCapture: Equatable, Sendable {
     }
 }
 
+nonisolated struct OpenTab: Sendable, Equatable {
+    let dir: String
+    let windowID: String
+    let tab: ChromeTab
+
+    /// Re-match the window, find the tab's current position by ID and verify
+    /// Chrome's selection before raising that exact Accessibility window.
+    func select(in browser: TabSelector, ax: [AXWindowDescriptor]) throws -> Int {
+        let map = try WindowMap(ax: ax, windows: browser.windows())
+        guard let window = map.windows.first(where: { $0.id == windowID }),
+              let index = ax.firstIndex(where: { $0.dir == dir && $0.matches(window) }),
+              try map.window(at: index) == window else { throw TabError.changed }
+        let capture = try WindowCapture(window, from: browser)
+        guard let position = capture.tabs.firstIndex(of: tab) else { throw TabError.changed }
+        try Task.checkCancellation()
+        if window.activeTabID != tab.id {
+            try browser.selectTab(at: position, in: windowID)
+        }
+        guard try browser.windows().contains(where: { $0.id == windowID && $0.activeTabID == tab.id }),
+              try browser.tabs(in: windowID).contains(tab) else { throw TabError.changed }
+        return index
+    }
+}
+
+nonisolated struct OpenTabList: Sendable {
+    private(set) var tabs: [OpenTab] = []
+    private(set) var skippedWindow = false
+
+    // Search can show partial results, unlike Sleep. Never guess which
+    // profile owns an ambiguous window or read tabs from a hidden profile.
+    init(ax: [AXWindowDescriptor], visibleDirs: Set<String>, from browser: TabBrowser) throws {
+        let map = try WindowMap(ax: ax, windows: browser.windows())
+        for i in ax.indices {
+            try Task.checkCancellation()
+            guard let dir = ax[i].dir, visibleDirs.contains(dir) else { continue }
+            do {
+                let window = try map.window(at: i)
+                let capture = try WindowCapture(window, from: browser)
+                for tab in capture.tabs where !tab.isNewTab {
+                    tabs.append(OpenTab(dir: dir, windowID: window.id, tab: tab))
+                }
+            } catch TabError.permission {
+                throw TabError.permission
+            } catch {
+                skippedWindow = true
+            }
+        }
+    }
+}
+
 nonisolated struct ProfileCapture: Sendable {
     let dir: String
     let captures: [WindowCapture]
@@ -108,9 +169,15 @@ nonisolated struct ProfileCapture: Sendable {
 
     // Validate the entire capture before the first close, then recheck each
     // individual window immediately before addressing it by its original ID.
-    func sleep(in browser: TabBrowser, store: SessionStore) throws {
+    func sleep(in browser: TabBrowser, store: SessionStore, keepingFrontWindowID: String? = nil) throws {
         guard !urls.isEmpty else { throw TabError.noPages }
         let live = try browser.windows()
+        // For Sleep Others, AX and Chrome must agree on the window to keep.
+        // Never use window order to identify which profile owns a window.
+        if let keep = keepingFrontWindowID {
+            guard live.first?.id == keep, !captures.contains(where: { $0.window.id == keep })
+            else { throw TabError.changed }
+        }
         for capture in captures {
             guard live.contains(capture.window),
                   try browser.tabs(in: capture.window.id) == capture.tabs else { throw TabError.changed }
@@ -121,6 +188,9 @@ nonisolated struct ProfileCapture: Sendable {
         do {
             for capture in captures {
                 guard try browser.tabs(in: capture.window.id) == capture.tabs else { throw TabError.changed }
+                if let keep = keepingFrontWindowID {
+                    guard try browser.windows().first?.id == keep else { throw TabError.changed }
+                }
                 try browser.closeWindow(id: capture.window.id)
             }
         } catch { throw TabError.notClosed }

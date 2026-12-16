@@ -1,10 +1,9 @@
-import CoreGraphics
+import Cocoa
 import Dispatch
 
-private let digitKeyCodes: [Int64: Int] = [18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9]
 private let keyReturn: Int64 = 36, keyEnter: Int64 = 76, keyEscape: Int64 = 53
-private let keySpace: Int64 = 49, keyDelete: Int64 = 51, keyTab: Int64 = 48
-private let keyLeft: Int64 = 123, keyRight: Int64 = 124, keyDown: Int64 = 125, keyUp: Int64 = 126
+private let keyDelete: Int64 = 51, keyTab: Int64 = 48
+private let keyDown: Int64 = 125, keyUp: Int64 = 126
 private let keyW: Int64 = 13, keyP: Int64 = 35, keyN: Int64 = 45
 
 // The event tap runs on the main run loop. A later browser event can arrive
@@ -46,7 +45,8 @@ private func typedCharacters(from event: CGEvent) -> String? {
 
 func handleKey(_ event: CGEvent) -> CGEvent? {
     let code = event.getIntegerValueField(.keyboardEventKeycode)
-    let mods = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
+    let mods = event.flags.intersection(KeyChord.modifiers)
+    if isRecordingShortcut() { return event }
     let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
     if code == keyW {
         if isRepeat && consumedCloseKey { return nil }
@@ -54,25 +54,32 @@ func handleKey(_ event: CGEvent) -> CGEvent? {
     }
     let switcher = QuickSwitcher.shared
 
-    // Global Quick Switcher hotkey: ⌥⌃Space works from any app.
-    if mods == [.maskControl, .maskAlternate], code == keySpace, globalQuickSwitcherEnabled() {
+    let chord = KeyChord(code, mods)
+    // Don't load preferences on ordinary typing, especially outside Chrome.
+    let prefs = mods.intersection([.maskControl, .maskAlternate, .maskCommand]).isEmpty ? nil : preferences()
+    let action = prefs?.shortcuts.action(for: chord)
+    if action == .global {
         if !isRepeat {
             enqueueProfileSelection { switcher.toggle(global: true) }
         }
         return nil
     }
 
-    // While the Quick Switcher is open, capture navigation and filter typing cleanly.
+    // While the Command Bar is open, capture navigation and filter typing cleanly.
     if switcher.isVisible {
         if code == keyEscape {
             switcher.dismiss()
             return nil
         }
-        if code == keySpace && (mods == .maskControl || mods == [.maskControl, .maskAlternate]) {
+        if action == .switcher || (chord == .newTab && prefs?.commandBarForNewTab == true) {
             if !isRepeat { switcher.dismiss() }
             return nil
         }
         if code == keyReturn || code == keyEnter {
+            if mods == .maskCommand {
+                if !isRepeat { switcher.confirmWebAction() }
+                return nil
+            }
             if mods.isEmpty || mods == .maskShift {
                 let moveTab = mods == .maskShift
                 switcher.confirmSelection(moveTab: moveTab)
@@ -92,6 +99,16 @@ func handleKey(_ event: CGEvent) -> CGEvent? {
             cancelProfileInput()
             return nil
         }
+        if mods == .maskCommand && code == 0 {
+            switcher.selectAll()
+            return nil
+        }
+        if mods == .maskCommand && code == 9 {
+            if !isRepeat, let text = NSPasteboard.general.string(forType: .string) {
+                switcher.appendText(text.components(separatedBy: .newlines).joined(separator: " "))
+            }
+            return nil
+        }
         if code == keyDelete && mods.isEmpty {
             switcher.backspace()
             return nil
@@ -105,11 +122,8 @@ func handleKey(_ event: CGEvent) -> CGEvent? {
 
     guard chromeApp()?.isActive == true else { return event }
 
-    // In-Chrome Quick Switcher: ⌃Space
-    if mods == .maskControl, code == keySpace, quickSwitcherEnabled() {
-        if !isRepeat {
-            enqueueProfileSelection { switcher.toggle(global: false) }
-        }
+    if chord == .newTab, prefs?.commandBarForNewTab == true, canReplaceNewTab() {
+        if !isRepeat { enqueueProfileSelection { switcher.showForNewTab() } }
         return nil
     }
 
@@ -120,22 +134,31 @@ func handleKey(_ event: CGEvent) -> CGEvent? {
         if code == keyEscape { cancelProfileInput(); return nil }
     }
 
-    // Adjacent profile cycling: ⌃← / ⌃→
-    if mods == .maskControl, (code == keyLeft || code == keyRight), arrowShortcutsEnabled() {
-        if !isRepeat {
-            let direction = code == keyRight ? 1 : -1
-            enqueueProfileSelection { switchProfile(direction: direction) }
-        }
-        return nil
-    }
-
-    // Direct jump: ⌃1 – ⌃9
-    if mods == .maskControl, let n = digitKeyCodes[code], shortcutsEnabled() {
-        let profiles = orderedProfiles()
-        if n <= profiles.count {
-            if !isRepeat {
-                enqueueProfileSelection { selectProfile(at: n - 1, in: profiles) }
+    if let action {
+        switch action {
+        case .switcher:
+            if !isRepeat { enqueueProfileSelection { switcher.toggle(global: false) } }
+            return nil
+        case .left, .right:
+            let direction = action == .right ? 1 : -1
+            if !isRepeat { enqueueProfileSelection { switchProfile(direction: direction) } }
+            return nil
+        case .previous:
+            if !isRepeat { enqueueProfileSelection { switchToPreviousProfile() } }
+            return nil
+        case .profile(let dir):
+            let profiles = orderedProfiles()
+            if let index = profiles.firstIndex(where: { $0.dir == dir }) {
+                if !isRepeat { enqueueProfileSelection { selectProfile(at: index, in: profiles, pressed: chord) } }
+                return nil
             }
+        case .global: break
+        }
+    }
+    if let index = prefs?.shortcuts.numbers.index(for: chord) {
+        let profiles = orderedProfiles()
+        if profiles.indices.contains(index) {
+            if !isRepeat { enqueueProfileSelection { selectProfile(at: index, in: profiles, pressed: chord) } }
             return nil
         }
     }

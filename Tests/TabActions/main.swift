@@ -2,7 +2,7 @@ import Foundation
 
 // These doubles replace only Chrome's external events. Matching, transaction
 // decisions, save files and restore planning use the production implementations.
-final class Browser: TabBrowser {
+nonisolated final class Browser: TabSelector {
     var open: [ScriptWindowDescriptor]
     var pages: [String: [ChromeTab]]
     var readDenied = false
@@ -10,6 +10,9 @@ final class Browser: TabBrowser {
     var afterFirstClose: (() -> Void)?
     var closedWindows: [String] = []
     var closedTabs: [String] = []
+    var tabReads: [String] = []
+    var selections: [String] = []
+    var ignoresSelection = false
 
     init(_ windows: [ScriptWindowDescriptor], _ pages: [String: [ChromeTab]]) {
         open = windows
@@ -24,7 +27,19 @@ final class Browser: TabBrowser {
     func tabs(in windowID: String) throws -> [ChromeTab] {
         if readDenied { throw TabError.permission }
         guard let tabs = pages[windowID] else { throw TabError.incomplete }
+        tabReads.append(windowID)
         return tabs
+    }
+
+    func selectTab(at index: Int, in windowID: String) throws {
+        guard let i = open.firstIndex(where: { $0.id == windowID }),
+              let tabs = pages[windowID], tabs.indices.contains(index) else { throw TabError.changed }
+        let tab = tabs[index]
+        selections.append(tab.id)
+        if !ignoresSelection {
+            open[i] = ScriptWindowDescriptor(id: windowID, frame: open[i].frame,
+                                              activeTitle: tab.title, activeTabID: tab.id)
+        }
     }
 
     func closeWindow(id: String) throws {
@@ -91,6 +106,39 @@ let omitted = WindowMap(ax: original, windows: [home, work, board])
 expectError(.incomplete) { _ = try ProfileCapture(dir: "Work", map: omitted, from: browser) }
 precondition(browser.closedWindows.isEmpty)
 print("Window identity, ambiguity and partial capture checks passed")
+
+// Search reads only visible, unambiguous windows. A private or hidden
+// window must not be queried, even when its title matches an open tab.
+let sameURL = ChromeTab(id: "second", url: inbox.url, title: "Second copy")
+let searchable = Browser([home, work, board], ["w": [inbox, sameURL, blank], "h": [docs], "b": [project]])
+let snapshot = try OpenTabList(ax: original + [ax("Work", "Board")], visibleDirs: ["Work"], from: searchable)
+precondition(!snapshot.skippedWindow && searchable.tabReads == ["w", "b"])
+precondition(snapshot.tabs.map(\.tab.id) == ["1", "second", "3"])
+let target = snapshot.tabs[1]
+precondition(target.dir == "Work" && target.windowID == work.id && target.tab.title == "Second copy")
+searchable.tabReads = []
+let ambiguousAX = [ax("Work", "Inbox"), ax("Hidden", "Inbox"), ax("Work", "Board")]
+let partialSearch = try OpenTabList(ax: ambiguousAX, visibleDirs: ["Work"], from: searchable)
+precondition(partialSearch.skippedWindow && partialSearch.tabs.map(\.tab.id) == ["3"])
+precondition(searchable.tabReads == ["b"])
+expectError(.incomplete) { _ = try target.select(in: searchable, ax: ambiguousAX) }
+expectError(.changed) { _ = try target.select(in: searchable, ax: [ax("Other", "Inbox")]) }
+searchable.pages["w"] = [inbox]
+expectError(.changed) { _ = try target.select(in: searchable, ax: original) }
+searchable.pages["w"] = [inbox, ChromeTab(id: sameURL.id, url: docs.url)]
+expectError(.changed) { _ = try target.select(in: searchable, ax: original) }
+precondition(searchable.selections.isEmpty)
+searchable.pages["w"] = [ChromeTab(id: sameURL.id, url: sameURL.url, title: "Title changed"), inbox]
+searchable.ignoresSelection = true
+expectError(.changed) { _ = try target.select(in: searchable, ax: original) }
+searchable.ignoresSelection = false
+try check(target.select(in: searchable, ax: original.reversed()) == 1)
+precondition(searchable.selections == [sameURL.id, sameURL.id])
+precondition(searchable.open.first(where: { $0.id == work.id })?.activeTabID == sameURL.id)
+precondition(searchable.closedTabs.isEmpty && searchable.closedWindows.isEmpty)
+searchable.readDenied = true
+expectError(.permission) { _ = try OpenTabList(ax: original, visibleDirs: ["Work"], from: searchable) }
+print("Cross-profile tab visibility, ambiguity, duplicate URLs, reorder and stale selection checks passed")
 
 let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

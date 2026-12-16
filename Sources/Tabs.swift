@@ -2,7 +2,7 @@ import Cocoa
 
 /// Keep Accessibility elements on the main thread. Apple events use immutable
 /// descriptions and the PID of the same running application on a serial actor.
-private struct ChromeWindows {
+struct ChromeWindows {
     let chrome: NSRunningApplication
     let app: AXUIElement
     let focused: AXUIElement?
@@ -34,6 +34,13 @@ private struct ChromeWindows {
 
     func index(of window: AXUIElement) -> Int? { elements.firstIndex { CFEqual(window, $0) } }
 
+    var focusedIndex: Int? { focused.flatMap(index(of:)) }
+    var focusedDir: String? { focusedIndex.flatMap { descriptions[$0].dir } }
+
+    var sleepPlan: SleepPlan? {
+        SleepPlan(profiles: orderedProfiles(), openDirs: Set(descriptions.compactMap(\.dir)), focusedDir: focusedDir)
+    }
+
     func unchanged(in latest: ChromeWindows, for dir: String) -> Bool {
         let original = descriptions.indices.filter { descriptions[$0].dir == dir }
         guard original.count == latest.descriptions.filter({ $0.dir == dir }).count else { return false }
@@ -59,10 +66,11 @@ func readChromeTabs(for dir: String) async throws -> [String] {
     return try await ChromeWindows(chrome).capture(dir: dir).urls
 }
 
-func verifyRestore(dir: String, expected: SavedSession) async -> Bool {
+func verifyRestore(dir: String, expected: SavedSession, attempts: Int = 8) async -> Bool {
     // Chrome may create the window before all of its tabs arrive.
-    for _ in 0..<8 {
+    for _ in 0..<attempts {
         if let urls = try? await readChromeTabs(for: dir), expected.restored(in: urls) {
+            if !expected.sleeping { return true }
             return (try? SessionStore.shared.acknowledgeWake(dir: dir, expected: expected)) == true
         }
         do { try await Task.sleep(for: .milliseconds(300)) } catch { return false }
@@ -80,6 +88,54 @@ func confirmWake(of profile: Profile, expected: SavedSession) {
 
 private var snapshotInProgress = false
 private var tabActionInProgress = false
+
+enum SessionRecoveryError: Error { case busy, launchFailed, unconfirmed }
+
+/// Restore by opening missing pages only. Never replace open tabs or promote
+/// a historical snapshot to the current pending restore.
+func restoreSnapshot(_ selected: SavedSession, for profile: Profile) async throws -> Int {
+    let dir = profile.dir
+    guard !tabActionInProgress, !pendingOpen.isOpening(dir) else { throw SessionRecoveryError.busy }
+    tabActionInProgress = true
+    defer {
+        tabActionInProgress = false
+        overlay?.refresh()
+        MenuBarController.shared.updateButton()
+    }
+    let chrome = chromeApp()
+    let before = try chrome.map { try ChromeWindows($0) }
+    var opened = [String]()
+    if let before {
+        let ax = before.descriptions
+        // An ambiguous capture cannot be treated as a closed profile.
+        opened = try await ChromeAutomation.shared.run(pid: before.chrome.processIdentifier) { browser in
+            let map = try WindowMap(ax: ax, windows: browser.windows())
+            if try map.windows(for: dir).isEmpty { return [] }
+            return try ProfileCapture(dir: dir, map: map, from: browser).urls
+        }
+        guard try before.unchanged(in: ChromeWindows(before.chrome), for: dir) else { throw TabError.changed }
+    }
+    guard chrome?.processIdentifier == chromeApp()?.processIdentifier,
+          orderedProfiles(includeHidden: true).contains(where: { $0.dir == dir }),
+          !pendingOpen.isOpening(dir), let archive = try SessionStore.shared.archive(for: dir)
+    else { throw SessionStore.Failure.staleSelection }
+    let missing = try archive.missingPages(for: selected, opened: opened)
+    if missing.isEmpty {
+        if selected.sleeping, try !SessionStore.shared.acknowledgeWake(dir: dir, expected: selected) {
+            throw SessionStore.Failure.staleSelection
+        }
+        return 0
+    }
+    var attempt: UUID?
+    if before?.descriptions.contains(where: { $0.dir == dir }) != true {
+        attempt = pendingOpen.watch(target: profile, in: before?.app, excluding: before?.elements ?? [],
+                                    referenceFrame: nil, showArrivalHUD: false)
+    }
+    defer { if let attempt { pendingOpen.clear(dir: dir, id: attempt) } }
+    guard launchChromeProfile(dir: dir, urls: missing, chrome: chrome) else { throw SessionRecoveryError.launchFailed }
+    guard await verifyRestore(dir: dir, expected: selected, attempts: 20) else { throw SessionRecoveryError.unconfirmed }
+    return missing.count
+}
 
 /// Never write a partial profile or let an older timer overwrite a sleep restore.
 func snapshotSessionsIfNeeded() {
@@ -169,20 +225,75 @@ private func performTabAction(_ target: Profile,
     }
 }
 
+private func saveAndClose(_ target: Profile, before: ChromeWindows, plan: SleepPlan? = nil) async throws -> Int {
+    let pid = before.chrome.processIdentifier
+    let ax = before.descriptions
+    let focus = before.focusedIndex
+    let dir = target.dir
+    let protectFocus = plan != nil
+    let (saved, keepID) = try await ChromeAutomation.shared.run(pid: pid) { browser in
+        let map = try WindowMap(ax: ax, windows: browser.windows())
+        let front = try protectFocus ? focus.map { try map.window(at: $0).id } : nil
+        return (try ProfileCapture(dir: dir, map: map, from: browser), front)
+    }
+
+    let current = try ChromeWindows(before.chrome)
+    guard before.unchanged(in: current, for: dir) else { throw TabError.changed }
+    if let plan {
+        guard keepID != nil, let focused = before.focused, let latest = current.focused,
+              CFEqual(focused, latest), plan.permits(dir, in: current.sleepPlan),
+              !pendingOpen.isOpening(dir) else { throw TabError.changed }
+    }
+    try await ChromeAutomation.shared.run(pid: pid) { browser in
+        try saved.sleep(in: browser, store: .shared, keepingFrontWindowID: keepID)
+    }
+    for _ in 0..<12 {
+        try await Task.sleep(for: .milliseconds(100))
+        guard let closed = try? await ChromeAutomation.shared.run(pid: pid, { try saved.allClosed(in: $0) })
+        else { throw TabError.notClosed }
+        if closed { return saved.captures.count }
+    }
+    throw TabError.notClosed
+}
+
 func sleepProfile(_ target: Profile) {
     performTabAction(target) { before in
-        let saved = try await before.capture(dir: target.dir)
-        let pid = before.chrome.processIdentifier
-        try await ChromeAutomation.shared.run(pid: pid) { browser in
-            try saved.sleep(in: browser, store: .shared)
+        let count = try await saveAndClose(target, before: before)
+        return "Saved tabs and closed \(count == 1 ? "window" : "windows")"
+    }
+}
+
+func sleepOtherProfiles() {
+    guard !tabActionInProgress, let chrome = chromeApp(),
+          let before = try? ChromeWindows(chrome), let plan = before.sleepPlan else {
+        SleepReport.unavailable()
+        return
+    }
+    tabActionInProgress = true
+    guard SleepReport.confirm(plan) else {
+        tabActionInProgress = false
+        return
+    }
+    Task { @MainActor in
+        var report = SleepReport()
+        // Reacquire all AX identities between profiles. No newly opened or
+        // newly hidden profile may enter the confirmed batch.
+        for target in plan.targets {
+            do {
+                let latest = try ChromeWindows(chrome)
+                guard plan.permits(target.dir, in: latest.sleepPlan),
+                      before.unchanged(in: latest, for: target.dir),
+                      !pendingOpen.isOpening(target.dir) else { throw TabError.changed }
+                let count = try await saveAndClose(target, before: latest, plan: plan)
+                report.succeeded(target, windows: count)
+            } catch {
+                report.failed(target, reason: (error as? TabError) ?? .unavailable)
+            }
         }
-        for _ in 0..<12 {
-            try await Task.sleep(for: .milliseconds(100))
-            guard let closed = try? await ChromeAutomation.shared.run(pid: pid, { try saved.allClosed(in: $0) })
-            else { throw TabError.notClosed }
-            if closed { return "Saved tabs and closed \(saved.captures.count == 1 ? "window" : "windows")" }
-        }
-        throw TabError.notClosed
+        tabActionInProgress = false
+        overlay?.refresh()
+        MenuBarController.shared.updateButton()
+        report.show()
     }
 }
 

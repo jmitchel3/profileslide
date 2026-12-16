@@ -27,7 +27,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
   <key>LSMinimumSystemVersion</key><string>${MACOS_MIN_VERSION}</string>
   <key>LSUIElement</key><true/>
-  <key>NSAppleEventsUsageDescription</key><string>Reads Chrome tabs to save and restore sessions, and closes verified tabs or windows when you choose Move or Sleep.</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>io.github.profileslide.web</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>CFBundleURLSchemes</key><array><string>http</string><string>https</string></array>
+    </dict>
+  </array>
+  <key>NSAppleEventsUsageDescription</key><string>Finds and switches to Chrome tabs, reads the current site when you add a link rule, saves and restores sessions, and closes verified tabs or windows when you choose Move or Sleep.</string>
 </dict>
 </plist>
 PLIST

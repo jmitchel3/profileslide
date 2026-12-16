@@ -104,10 +104,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             item.target = self
             item.representedObject = p.dir
             if isFocused { item.state = .on }
-            if preferences().controlNumberShortcuts && i < 9 {
-                item.keyEquivalent = "\(i + 1)"
-                item.keyEquivalentModifierMask = [.control]
-            }
+            assignProfileShortcut(to: item, dir: p.dir, index: i)
             menu.addItem(item)
         }
 
@@ -119,8 +116,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        let switcher = NSMenuItem(title: "Quick Switcher…", action: #selector(openQuickSwitcher), keyEquivalent: " ")
-        switcher.keyEquivalentModifierMask = [.option, .control]
+        let switcher = NSMenuItem(title: "Command Bar…", action: #selector(openQuickSwitcher), keyEquivalent: "")
+        assignSwitcherShortcut(to: switcher)
         switcher.target = self
         menu.addItem(switcher)
 
@@ -153,6 +150,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             }
             sleepItem.submenu = sleepSub
             menu.addItem(sleepItem)
+            if SleepPlan(profiles: visible, openDirs: wp.openDirs, focusedDir: wp.focusedDir) != nil {
+                menu.addItem(withTitle: "Sleep Other Profiles…", action: #selector(sleepOthers), keyEquivalent: "").target = self
+            }
         }
 
         menu.addItem(.separator())
@@ -187,6 +187,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
               let profile = orderedProfiles(includeHidden: true).first(where: { $0.dir == dir }) else { return }
         sleepProfile(profile)
     }
+
+    @objc private func sleepOthers() { sleepOtherProfiles() }
 
     @objc private func openQuickSwitcher() {
         QuickSwitcher.shared.show(global: true)

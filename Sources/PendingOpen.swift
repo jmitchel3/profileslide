@@ -10,10 +10,12 @@ final class PendingOpenController {
         let referenceFrame: CGRect?
         let showHUD: Bool
         let waking: SavedSession?
+        let focusURL: String?
     }
 
     private var tracker = PendingOpenTracker<Arrival>()
     private var timer: Timer?
+    private var pageSelection: Task<Void, Never>?
 
     var activeDir: String? { tracker.activeDir() }
 
@@ -25,7 +27,11 @@ final class PendingOpenController {
         return true
     }
 
-    func cancelFocus(unless dir: String? = nil) { tracker.cancelFocus(unless: dir) }
+    func cancelFocus(unless dir: String? = nil) {
+        pageSelection?.cancel()
+        pageSelection = nil
+        tracker.cancelFocus(unless: dir)
+    }
 
     @discardableResult
     func clear(dir: String, id: UUID) -> Bool {
@@ -38,9 +44,11 @@ final class PendingOpenController {
     }
 
     func watch(target: Profile, in app: AXUIElement?, excluding before: [AXUIElement],
-               referenceFrame: CGRect?, showArrivalHUD: Bool = true, waking: SavedSession? = nil) -> UUID {
+               referenceFrame: CGRect?, showArrivalHUD: Bool = true, waking: SavedSession? = nil,
+               focusURL: String? = nil) -> UUID {
+        pageSelection?.cancel()
         let context = Arrival(target: target, app: app, before: before, referenceFrame: referenceFrame,
-                              showHUD: showArrivalHUD, waking: waking)
+                              showHUD: showArrivalHUD, waking: waking, focusURL: focusURL)
         let id = tracker.begin(dir: target.dir, context: context)
         if timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
@@ -52,8 +60,31 @@ final class PendingOpenController {
 
     /// A normal switch can beat the next observer notification to the window.
     func acknowledgeArrival(for dir: String) {
+        let shouldFocus = activeDir == dir
         guard let entry = tracker.entries[dir], clear(dir: dir, id: entry.id) else { return }
         if let waking = entry.context.waking { confirmWake(of: entry.context.target, expected: waking) }
+        if shouldFocus, let url = entry.context.focusURL {
+            let target = entry.context.target
+            pageSelection = Task { @MainActor in
+                // Activation is asynchronous. Wait for the new window to take
+                // focus, then stop immediately if the user leaves that profile.
+                var sawTarget = false
+                for attempt in 0..<8 {
+                    if attempt > 0 { try? await Task.sleep(for: .milliseconds(250)) }
+                    guard !Task.isCancelled, self.activeDir == nil, let chrome = chromeApp() else { return }
+                    guard chrome.isActive, (try? ChromeWindows(chrome).focusedDir) == dir else {
+                        if sawTarget { return }
+                        continue
+                    }
+                    sawTarget = true
+                    if await focusRestoredPage(url, in: target) { return }
+                }
+                guard sawTarget, !Task.isCancelled else { return }
+                SwitchHUD.shared.show(profile: target, profiles: orderedProfiles(), openDirs: openProfileDirs(),
+                                      subtitle: "Couldn’t select the saved page. Check the restored tabs.",
+                                      over: nil, isError: true)
+            }
+        }
     }
 
     func checkNow() {

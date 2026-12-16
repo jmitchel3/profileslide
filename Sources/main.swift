@@ -42,6 +42,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if guide.isFirstPresentation { guide.show() }
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !isSnapshot else { return }
+        LinkRouter.shared.handle(urls)
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         let guide = SetupGuide.shared
         if guide.window != nil || guide.isFirstPresentation { guide.show() } else { showSettings() }
@@ -49,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func hideToBackground() {
+        LinkRouter.shared.closeSettings()
         settingsWindow?.close()
         SetupGuide.shared.window?.close()
     }

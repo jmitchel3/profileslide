@@ -54,7 +54,7 @@ struct Instance {
         let windows = try events.windows()
         for win in windows {
             let tabs = try events.tabs(in: win.id)
-            guard !tabs.isEmpty, tabs.allSatisfy({ pages.contains($0.url) }) else {
+            guard !tabs.isEmpty, tabs.allSatisfy({ pages.contains($0.url) || $0.isNewTab || $0.url == "about:blank" }) else {
                 throw SmokeFailure.unexpectedContent
             }
         }
@@ -63,14 +63,12 @@ struct Instance {
 
     func open(_ urls: [String], profile: String) throws {
         try verifyProcess(app)
-        guard urls.allSatisfy(pages.contains), let executable = app.executableURL else {
+        guard urls.allSatisfy({ pages.contains($0) || $0 == "about:blank" }), let executable = app.executableURL else {
             throw SmokeFailure.unexpectedContent
         }
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = options + ["--profile-directory=" + profile] + urls
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        let process = chromeProfileProcess(dir: profile, urls: urls, runningExecutable: executable)
+        guard process.executableURL == executable, let arguments = process.arguments else { throw SmokeFailure.wrongProcess }
+        process.arguments = options + arguments
         try process.run()
         process.waitUntilExit()
         try require(process.terminationStatus == 0, "Chrome handoff")
@@ -115,6 +113,57 @@ func describe(_ w: ScriptWindowDescriptor, _ dir: String) -> AXWindowDescriptor 
     AXWindowDescriptor(dir: dir, frame: w.frame, title: w.activeTitle + " - Google Chrome - " + dir)
 }
 
+// Exercise the actual cold-start command builder twice before a running
+// app is known. Inject the unique data directory before starting *either*
+// process, and only use the installed binary and our own local fixtures.
+func checkColdHandoffs() async throws {
+    let requests = [("Default", pages[0]), ("Profile 1", pages[3])]
+    let processes = try requests.map { dir, url in
+        let process = chromeProfileProcess(dir: dir, urls: [url], runningExecutable: nil)
+        guard let executable = process.executableURL, executable == Bundle(url: chromeURL)?.executableURL,
+              process.arguments == ["--profile-directory=\(dir)", url] else { throw SmokeFailure.wrongProcess }
+        process.arguments = options + (process.arguments ?? [])
+        return process
+    }
+    defer {
+        // Both processes were created here, with this test's data folder.
+        for process in processes where process.isRunning { process.terminate() }
+    }
+    for process in processes { try process.run() }
+    // Either launcher can become the long-running Chrome process. Both can
+    // briefly be registered, so wait for the one actually hosting both pages.
+    let instance: Instance = try await waitFor("two simultaneous cold handoffs") {
+        for process in processes where process.isRunning {
+            guard let app = NSRunningApplication(processIdentifier: process.processIdentifier),
+                  app.isFinishedLaunching, app.bundleURL == chromeURL else { continue }
+            let candidate = Instance(app: app, events: ChromeEvents(pid: app.processIdentifier))
+            guard let windows = try? candidate.verifiedWindows(), windows.count == 2,
+                  let results = try? windows.map({ try candidate.events.tabs(in: $0.id).map(\.url) }),
+                  requests.allSatisfy({ results.contains([$0.1]) }) else { continue }
+            return candidate
+        }
+        return nil
+    }
+    running = instance
+    let windows = try instance.verifiedWindows()
+    let original = try windows.first(where: { try instance.events.tabs(in: $0.id).map(\.url) == [pages[0]] })
+    guard let original else { throw SmokeFailure.check("Default profile fixture") }
+    let profile = Profile(dir: "Default", name: "Practice", email: "", color: nil, accountName: nil)
+    let blank = try PageRequest.links([]).plan(for: profile, saved: nil)
+    try instance.open(blank.urls, profile: profile.dir)
+    let _: Bool = try await waitFor("blank tab in the requested profile") {
+        guard let current = try? instance.verifiedWindows(), current.count == 2,
+              let window = current.first(where: { $0.id == original.id }),
+              let tabs = try? instance.events.tabs(in: original.id), tabs.count == 2,
+              tabs.contains(where: { $0.id == window.activeTabID && $0.url == "about:blank" }) else { return nil }
+        return true
+    }
+    print("PASS  Blank New Tab opened in the requested Chrome profile.")
+    try await instance.stop()
+    running = nil
+    print("PASS  Both links opened in separate windows when two profiles were launched from cold.")
+}
+
 func exercise() async throws {
     guard fm.fileExists(atPath: chromeURL.path) else { throw SmokeFailure.noChrome }
     try fm.createDirectory(at: root, withIntermediateDirectories: false)
@@ -139,6 +188,20 @@ func exercise() async throws {
     }
     try require(events.tabs(in: destination.id).map(\.url) == [pages[2]], "One destination page")
     let map = WindowMap(ax: [describe(source, "Default"), describe(destination, "Profile 1")], windows: windows)
+    let listing = try OpenTabList(ax: map.ax, visibleDirs: ["Default", "Profile 1"], from: events)
+    let shared = listing.tabs.filter { $0.tab.title == "Practice Shared" && $0.dir == "Default" }
+    guard shared.count == 2, listing.tabs.count == 3,
+          let previous = shared.first(where: { $0.tab.id == source.activeTabID }),
+          let next = shared.first(where: { $0.tab.id != source.activeTabID }) else {
+        throw SmokeFailure.check("Cross-profile search with duplicate titles")
+    }
+    _ = try first.verifiedWindows()
+    try require(next.select(in: events, ax: map.ax) == 0, "Selected exact source tab")
+    try require(first.verifiedWindows().first(where: { $0.id == source.id })?.activeTabID == next.tab.id,
+                "Chrome selected the requested ID")
+    try require(previous.select(in: events, ax: map.ax) == 0, "Restored original active tab")
+    try require(first.verifiedWindows().count == 2, "Tab search preserved both windows")
+    print("PASS  Search read both profiles and switched duplicate-titled tabs by ID.")
     let move = try TabMove(map: map, sourceIndex: 0, target: "Profile 1",
                            from: events, chromeActive: true, unlocked: true)
     let remaining = [pages[0], pages[1]].filter { $0 != move.source.url }
@@ -189,25 +252,36 @@ func exercise() async throws {
 
     let profile = Profile(dir: "Profile 1", name: "Practice", email: "", color: nil, accountName: nil)
     let saved = try sessions.read()[profile.dir]
-    let plan = LaunchPlan(profile: profile, saved: saved)
-    guard let expected = plan.waking, expected.urls == capture.urls else { throw SmokeFailure.check("Pending restore") }
+    let plan = try PageRequest.wake(move.source.url).plan(for: profile, saved: saved)
+    guard let expected = plan.waking, expected.urls == capture.urls, let requested = plan.focusURL,
+          requested == move.source.url else { throw SmokeFailure.check("Pending restore") }
     let second = try await start(plan.urls, profile: profile.dir)
     try require(second.app.processIdentifier != first.app.processIdentifier, "New Chrome PID")
     let restored = try second.verifiedWindows()
     try require(restored.count == 1, "One restored window")
     let actual = try second.events.tabs(in: restored[0].id).map(\.url)
     try require(expected.restored(in: actual), "Restored pages")
+    let restoredAX = restored.map { describe($0, profile.dir) }
+    let restoredTabs = try OpenTabList(ax: restoredAX, visibleDirs: [profile.dir], from: second.events)
+    guard let selected = restoredTabs.tabs.first(where: { $0.tab.url == requested }) else {
+        throw SmokeFailure.check("Requested saved page")
+    }
+    _ = try selected.select(in: second.events, ax: restoredAX)
+    try require(second.verifiedWindows().first?.activeTabID == selected.tab.id, "Selected the requested restored tab")
+    try require(second.events.tabs(in: restored[0].id).map(\.url) == actual, "No duplicate on selection")
+    print("PASS  Selected a sleeping search result after restart without duplicating the tab.")
     try require(sessions.acknowledgeWake(dir: profile.dir, expected: expected), "Wake acknowledgement")
     try require(sessions.read()[profile.dir]?.sleeping == false, "Wake flag cleared")
     print("PASS  All three saved pages restored after a Chrome restart. Only then was the flag cleared.")
     try await second.stop()
     running = nil
+    try await checkColdHandoffs()
 }
 
 do {
     try await exercise()
     try fm.removeItem(at: root)
-    print("PASS  Both disposable Chrome processes quit and the temporary files were removed.")
+    print("PASS  Disposable Chrome processes quit and the temporary files were removed.")
 } catch {
     print("Stopped:", error)
     if let running { try? await running.stop() }
