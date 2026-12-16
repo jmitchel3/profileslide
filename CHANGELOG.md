@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.28 (2026-12-15)
+
+- Add opt-in idle sleep and Keep Awake, and fix the Swift 6.3 link routing build
+
 ## 0.0.27 (2026-12-15)
 
 - Add cross-profile tab search, custom shortcuts, link routing and Sleep Others with session history
