@@ -135,7 +135,7 @@ func raiseProfileWindow(_ w: AXUIElement, for target: Profile, in chrome: NSRunn
         AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
     }
 
-    // Unified Window Mode: match incoming window frame on the same display for an Arc-like single-browser feel.
+    // Unified Window Mode: match incoming window frame on the same display so Chrome feels like one browser.
     let prefs = preferences()
     var hudFrame = frame(w) ?? sourceFrame
     if prefs.syncWindowFrame,

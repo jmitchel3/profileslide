@@ -351,7 +351,7 @@ precondition(!isPinnedTabTitle("Inbox - Mail"))
 precondition(!isPinnedTabTitle("Pinned notes"))
 precondition(!isPinnedTabTitle("Docs - Pinnedly"))
 
-// Arc-style ⌘W pinned tab close routing.
+// ⌘W pinned tab close routing.
 let pinnedRight = TabItemDescriptor(index: 0, isPinned: true, isSelected: true, title: "Claude - Pinned",
                                     frame: CGRect(x: 122, y: 93, width: 106, height: 32))
 let pinnedLeft = TabItemDescriptor(index: 1, isPinned: true, isSelected: false, title: "Inbox - Pinned",
@@ -404,7 +404,7 @@ precondition(isGroupedTabTitle("Docs - Part of unnamed group"))
 precondition(isGroupedTabTitle("Docs - Part of unnamed group - Audio playing"))
 precondition(!isGroupedTabTitle("Docs - My group notes"))
 
-// Arc-style ⌘W and middle-click protection for Chrome Tab Groups.
+// ⌘W and middle-click protection for Chrome Tab Groups.
 let groupedActive = TabItemDescriptor(index: 4, isPinned: false, isInGroup: true, isSelected: true,
                                       title: "Linodes - Part of group Infra",
                                       frame: CGRect(x: 22, y: 234, width: 206, height: 30))

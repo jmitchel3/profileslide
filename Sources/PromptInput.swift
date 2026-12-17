@@ -165,7 +165,7 @@ func handleKey(_ event: CGEvent) -> CGEvent? {
 
     cancelProfileInput()
 
-    // Arc-style locked tab protection: ⌘W on a pinned or grouped tab jumps to another tab instead of closing it.
+    // Locked tab protection: ⌘W on a pinned or grouped tab jumps to another tab instead of closing it.
     if mods == .maskCommand, code == keyW, (lockPinnedTabsEnabled() || lockTabGroupsEnabled()),
        handleLockedTabCloseShortcut(isRepeat: isRepeat) {
         consumedCloseKey = true

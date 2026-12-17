@@ -1,4 +1,4 @@
-// Arc-style pinned tab & tab group protection for Google Chrome via Accessibility.
+// Pinned tab & tab group protection for Google Chrome via Accessibility.
 // Intercepts ⌘W on locked tabs (pinned tabs and/or tabs inside tab groups) to jump to
 // another tab instead of closing them, blocks middle-click closing on locked tabs and
 // group headers, and keeps locked tabs open during Move Tab.
@@ -147,7 +147,7 @@ private func readTabs(inTabGroup tg: AXUIElement, includeUnpinnedArea: Bool) -> 
 }
 
 /// Remembers the most recently active unlocked tab per Chrome window so ⌘W on a pinned or
-/// grouped tab jumps right back to what you were working on (Arc-style).
+/// grouped tab jumps right back to what you were working on.
 final class PinnedTabTracker {
     static let shared = PinnedTabTracker()
 

@@ -79,7 +79,7 @@ private func visualTabOrder(_ a: TabItemDescriptor, _ b: TabItemDescriptor) -> B
     return a.index < b.index
 }
 
-/// Arc-style ⌘W behavior for locked tabs (pinned tabs and/or tabs inside tab groups):
+/// ⌘W behavior for locked tabs (pinned tabs and/or tabs inside tab groups):
 /// 1. If the active tab is not locked, pass ⌘W through to Chrome.
 /// 2. If unlocked tabs exist, jump back to the last active unlocked tab (by index or title),
 ///    otherwise the first unlocked tab in visual order.
