@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.30 (2026-12-16)
+
+- Rewrite the README around swiping between Chrome profiles and move reference docs into docs/
+
 ## 0.0.29 (2026-12-16)
 
 - Add a script that installs the landed version on this Mac and relaunches it
