@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.29 (2026-12-16)
+
+- Add a script that installs the landed version on this Mac and relaunches it
+
 ## 0.0.28 (2026-12-15)
 
 - Add opt-in idle sleep and Keep Awake, and fix the Swift 6.3 link routing build
