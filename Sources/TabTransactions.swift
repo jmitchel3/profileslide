@@ -35,14 +35,110 @@ nonisolated struct ChromeTab: Equatable, Sendable {
     }
 }
 
+private nonisolated let chromeAccessibleTabSuffixes = [
+    " - Pinned",
+    " - Part of unnamed group",
+    " - Left view",
+    " - Right view",
+    " - Top view",
+    " - Bottom view",
+    " - Camera and microphone recording",
+    " - Microphone recording",
+    " - Camera recording",
+    " - Tab content shared",
+    " - Desktop content shared",
+    " - Video playing in picture-in-picture mode",
+    " - Audio playing",
+    " - Audio muted",
+    " - Bluetooth device connected",
+    " - Bluetooth scan active",
+    " - USB device connected",
+    " - HID device connected",
+    " - Serial port connected",
+    " - Network error",
+    " - Crashed",
+    " - VR presenting to headset",
+    " - You're sharing this tab with AI Mode",
+    " - You're sharing this tab with Gemini",
+    " - You're sharing this tab with Gemini for the duration of this conversation",
+    " - Gemini is working on your task…",
+    " - Permission requested, press ⌘ + Option + Up arrow to respond",
+    " - Inactive tab",
+]
+
+private nonisolated let chromeByteUnits: Set<Substring> = ["B", "KB", "kB", "MB", "GB", "TB", "PB", "byte", "bytes"]
+
+private nonisolated func isChromeByteSize(_ text: Substring) -> Bool {
+    let parts = text.split(whereSeparator: \.isWhitespace)
+    guard parts.count == 2, chromeByteUnits.contains(parts[1]),
+          parts[0].contains(where: { $0.isASCII && $0.isNumber }),
+          parts[0].allSatisfy({ ($0.isASCII && $0.isNumber) || $0 == "." || $0 == "," }) else {
+        return false
+    }
+    return true
+}
+
+/// Chrome's Accessibility window title can append tab status labels that its
+/// AppleScript window title omits. Match only Chrome's known suffixes so a
+/// window titled "Inbox - Work" never collides with "Inbox".
+private nonisolated func isChromeAccessibleTabSuffix(_ suffix: Substring) -> Bool {
+    guard suffix.hasPrefix(" - ") else { return false }
+    var rest = suffix
+    let groupPrefix = " - Part of group "
+    while !rest.isEmpty {
+        if let prefix = chromeAccessibleTabSuffixes.first(where: {
+            rest == $0 || rest.hasPrefix($0 + " - ")
+        }) {
+            rest = rest.dropFirst(prefix.count)
+            continue
+        }
+        if rest.hasPrefix(groupPrefix) && rest.count > groupPrefix.count {
+            return true
+        }
+        if let match = chromeAccessibleTabSuffixes.first(where: { rest.hasSuffix($0) }) {
+            rest = rest.dropLast(match.count)
+            continue
+        }
+        var strippedMemory = false
+        for label in [" - High memory usage - ", " - Memory usage - "] {
+            if let range = rest.range(of: label, options: .backwards),
+               isChromeByteSize(rest[range.upperBound...]) {
+                rest = rest[..<range.lowerBound]
+                strippedMemory = true
+                break
+            }
+        }
+        if strippedMemory { continue }
+        if rest.hasSuffix(" freed up") {
+            let withoutFreed = rest.dropLast(" freed up".count)
+            if let sep = withoutFreed.range(of: " - ", options: .backwards),
+               isChromeByteSize(withoutFreed[sep.upperBound...]) {
+                rest = withoutFreed[..<sep.lowerBound]
+                continue
+            }
+        }
+        return false
+    }
+    return true
+}
+
 nonisolated struct AXWindowDescriptor: Equatable, Sendable {
     let dir: String?
     let frame: CGRect
     let title: String
 
     func matches(_ other: ScriptWindowDescriptor) -> Bool {
-        guard let end = title.range(of: " - Google Chrome - ", options: .backwards)?.lowerBound,
-              title[..<end] == other.activeTitle else { return false }
+        guard let end = title.range(of: " - Google Chrome - ", options: .backwards)?.lowerBound else {
+            return false
+        }
+        let pageTitle = title[..<end]
+        let titleMatches = pageTitle == other.activeTitle || (
+            !other.activeTitle.isEmpty &&
+            pageTitle.range(of: other.activeTitle, options: .anchored).map {
+                isChromeAccessibleTabSuffix(pageTitle[$0.upperBound...])
+            } == true
+        )
+        guard titleMatches else { return false }
         let f = other.frame
         return abs(frame.minX - f.minX) < 3 && abs(frame.minY - f.minY) < 3 &&
             abs(frame.width - f.width) < 3 && abs(frame.height - f.height) < 3

@@ -105,6 +105,59 @@ expectError(.incomplete) { _ = try ProfileCapture(dir: "Work", map: partial, fro
 let omitted = WindowMap(ax: original, windows: [home, work, board])
 expectError(.incomplete) { _ = try ProfileCapture(dir: "Work", map: omitted, from: browser) }
 precondition(browser.closedWindows.isEmpty)
+
+// Chrome appends Accessibility tab status suffixes to AXTitle that AppleScript omits.
+let statusTitles = [
+    "Inbox - Pinned",
+    "Inbox - Part of group Work",
+    "Inbox - Part of group Work - Ops",
+    "Inbox - Part of unnamed group",
+    "Inbox - Left view",
+    "Inbox - Right view",
+    "Inbox - Top view",
+    "Inbox - Bottom view",
+    "Inbox - Audio playing",
+    "Inbox - Audio muted",
+    "Inbox - High memory usage - 854 MB",
+    "Inbox - Memory usage - 1.2\u{00A0}GB",
+    "Inbox - Inactive tab - 52 MB freed up",
+    "Inbox - Pinned - Audio playing - High memory usage - 854 MB",
+    "Inbox - Left view - Part of group Work - Ops - Audio playing - High memory usage - 854 MB",
+    "Inbox - You're sharing this tab with Gemini",
+    "Inbox - Gemini is working on your task…",
+]
+for statusTitle in statusTitles {
+    let pinnedMap = WindowMap(ax: [ax("Work", statusTitle), ax("Home", "Docs")], windows: [home, work])
+    try check(pinnedMap.window(at: 0) == work)
+    try check(ProfileCapture(dir: "Work", map: pinnedMap, from: browser).urls == [inbox.url])
+}
+
+// Non-status suffixes never falsely match or create ambiguity between sibling titles.
+let nonStatusTitles = [
+    "Inbox - Work",
+    "Inbox - Pinnedly",
+    "Inbox - Pinned - Work",
+    "Inbox2 - Pinned",
+    "Inbox - Part of group ",
+    "Inbox - High memory usage - lots",
+    "Inbox - lots freed up",
+]
+for nonStatus in nonStatusTitles {
+    precondition(!ax("Home", nonStatus).matches(work))
+}
+precondition(!ax("Work", " - Pinned").matches(window("empty", "", "9")))
+let siblingWork = window("h", "Inbox - Work", "2")
+let siblingMap = WindowMap(ax: [ax("Work", "Inbox"), ax("Home", "Inbox - Work")], windows: [siblingWork, work])
+try check(siblingMap.window(at: 0) == work)
+try check(siblingMap.window(at: 1) == siblingWork)
+
+// Real ambiguity between a pinned tab and a literal " - Pinned" page still fails closed.
+let literalPinned = window("h", "Inbox - Pinned", "2")
+let pinnedCollision = WindowMap(ax: [ax("Work", "Inbox - Pinned"), ax("Home", "Inbox - Pinned")],
+                                windows: [literalPinned, work])
+expectError(.incomplete) { _ = try pinnedCollision.window(at: 0) }
+let duplicatePinned = WindowMap(ax: [ax("Work", "Inbox - Pinned"), ax("Home", "Inbox")], windows: [twin, work])
+expectError(.incomplete) { _ = try duplicatePinned.window(at: 0) }
 print("Window identity, ambiguity and partial capture checks passed")
 
 // Search reads only visible, unambiguous windows. A private or hidden
