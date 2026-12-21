@@ -36,7 +36,7 @@ The guide appears automatically once. **Finish later**, Esc, or closing the wind
 
 ## Finding tabs and switching profiles
 
-<img src="command-bar.png" width="510" alt="Searching for github shows matching tabs from Personal and Work and a saved page from the sleeping Design profile.">
+<img src="command-bar.png" width="510" alt="Searching for lisbon shows matching tabs from Work and Personal and a saved page from the sleeping Band profile.">
 
 Open the Command Bar and type part of a title, address, profile name, email or emoji. Open tabs are fetched from Chrome when you start typing. Profile switching still works if Automation access is unavailable. Hidden profiles and Incognito tabs are excluded from results. Chrome windows that can’t be matched to a profile unambiguously are skipped.
 

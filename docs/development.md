@@ -28,6 +28,19 @@ The macOS checks workflow runs these tests and cross-compiles the Apple silicon 
 
 For an optional live check, `Tests/live-chrome.sh` starts a separate Google Chrome from `/Applications` with temporary profiles and local pages. It may briefly bring Chrome forward and request Automation permission. The test verifies the process and data directory before reading windows. It checks cross-profile search and selection, a failed launch, moving a tab with a duplicate title, Sleep, selecting a restored page after a restart, cold launches of two profiles and the blank-tab fallback. It also simulates an hour of inactivity and verifies that only the background profile closes. It supplies the Accessibility profile labels from the test setup. Check real sidebar gestures, pinned and grouped tabs, and multi-display focus separately on a Mac with Accessibility enabled.
 
+## Images
+
+The demo and social images come from one page, `scripts/demo/scene.html`. Open it in Chrome to preview changes. Rendering needs [uv](https://docs.astral.sh/uv/), ffmpeg and Google Chrome.
+
+```sh
+uv run scripts/make-demo-gif.py            # docs/demo.gif
+uv run scripts/make-demo-gif.py --cta      # docs/demo-cta.gif, with an end card for sharing
+uv run scripts/make-demo-gif.py --social   # docs/social-preview.png
+scripts/make-screenshots.sh                # docs/command-bar.png and docs/setup-tabs.png
+```
+
+The screenshots are the app’s own views with made-up profiles. GitHub doesn’t read the social image from the repository. After changing it, upload it under **Settings → General → Social preview**.
+
 ## Versioning
 
 Each change that lands on `main` increments the patch version and build number and adds an entry to the [changelog](../CHANGELOG.md). Use a descriptive PR title when squash-merging, or a descriptive commit subject when pushing directly. `build.sh` reads both version numbers from `version.json`.

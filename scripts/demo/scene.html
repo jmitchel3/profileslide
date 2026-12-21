@@ -1,0 +1,217 @@
+<!doctype html>
+<!-- The ProfileSlide demo, drawn as a page. scripts/make-demo-gif.py calls seek(seconds) for each frame.
+     Open it in Chrome to preview: scene.html plays the README demo, ?cta adds the end card, ?card shows the social image. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>ProfileSlide demo</title>
+<style>
+  /* Chrome doesn't resolve ui-rounded, and headless Chrome misses -apple-system. */
+  @font-face { font-family: SF; src: url(file:///System/Library/Fonts/SFNS.ttf); font-weight: 1 1000; }
+  @font-face { font-family: Rounded; src: url(file:///System/Library/Fonts/SFNSRounded.ttf); font-weight: 1 1000; }
+  @font-face { font-family: Mono; src: url(file:///System/Library/Fonts/SFNSMono.ttf); font-weight: 300 800; }
+  * { box-sizing: border-box; margin: 0; }
+  :root { --ground: #cdd1d4; --ink: #17191b; }
+  html, body { background: var(--ground); overflow: hidden; }
+  body { font: 13px/1.4 SF, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  #stage { position: relative; width: 880px; height: 560px; background: var(--ground); overflow: hidden; }
+
+  /* Chrome with vertical tabs */
+  .win { position: absolute; left: 32px; top: 28px; width: 816px; height: 404px; border-radius: 12px; overflow: hidden;
+         background: var(--frame); color: var(--on); display: flex; }
+  .side { width: 208px; flex: none; padding: 0 10px; position: relative; }
+  .lights { display: flex; gap: 8px; padding: 16px 6px 15px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 .5px #0004; }
+  .tab { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 9px; font-weight: 500; white-space: nowrap; }
+  .tab.on { background: var(--tab); color: var(--ontab); }
+  .tab svg { width: 16px; height: 16px; flex: none; }
+  .new { position: absolute; left: 10px; bottom: 8px; height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 12px; font-weight: 500; }
+  .new svg { width: 13px; height: 13px; }
+  .main { flex: 1; display: flex; flex-direction: column; padding: 0 8px 8px 0; min-width: 0; }
+  .bar { height: 44px; display: flex; align-items: center; gap: 14px; padding: 0 6px; flex: none; }
+  .bar svg { width: 15px; height: 15px; flex: none; }
+  .url { flex: 1; height: 28px; border-radius: 14px; background: var(--field); padding: 0 14px; line-height: 28px; font-size: 12.5px; }
+  .page { flex: 1; background: #fff; color: var(--ink); border-radius: 8px; overflow: hidden; position: relative; min-height: 0; }
+
+  /* ProfileSlide's own controls */
+  .dots { position: absolute; left: 50%; bottom: 46px; height: 30px; width: 110px; margin-left: -55px; border-radius: 15px;
+          background: #fff; display: flex; align-items: center; justify-content: center; }
+  .dots b { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 12.5px/1 "Apple Color Emoji"; opacity: .72; }
+  .dots b.on { background: var(--halo); font-size: 14.5px; opacity: 1; }
+  .dots b.shut { filter: grayscale(1); opacity: .42; }
+  .hud { position: absolute; left: 440px; top: 88px; transform-origin: 50% 50%; display: flex; align-items: center; gap: 12px;
+         padding: 10px 20px 10px 14px; border-radius: 28px; background: #fff; box-shadow: 0 0 0 .5px #0003, 0 8px 22px #0003; }
+  .hud .face { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 18px/1 "Apple Color Emoji"; }
+  .hud strong { display: block; font: 600 14px/17px Rounded, sans-serif; white-space: nowrap; }
+  .hud .pips { display: flex; gap: 5px; margin-top: 4px; }
+  .hud .pips i { width: 5px; height: 5px; border-radius: 3px; }
+  .prompt { position: absolute; left: 290px; top: 122px; width: 300px; padding: 22px 18px 18px; border-radius: 22px; background: #fff;
+            text-align: center; box-shadow: 0 0 0 .5px #0003, 0 14px 34px #0004; font-family: Rounded, sans-serif; }
+  .prompt .face { width: 60px; height: 60px; border-radius: 50%; margin: 0 auto 12px; display: grid; place-items: center; font: 31px/1 "Apple Color Emoji"; }
+  .prompt h2 { font-size: 17px; font-weight: 600; } .prompt p { color: #6b7075; }
+  .prompt div.row { display: flex; gap: 8px; margin-top: 16px; }
+  .prompt span { flex: 1; height: 34px; border-radius: 17px; display: flex; align-items: center; justify-content: center; gap: 7px; font-weight: 600; background: #e6e8ea; }
+  .prompt kbd { font: 600 11px Rounded; padding: 1px 5px; border-radius: 5px; background: #0001; }
+  .prompt .go { color: #fff; } .prompt .go kbd { background: #fff3; }
+
+  /* On the desk */
+  #pointer { position: absolute; left: 196px; top: 214px; width: 19px; height: 28px; }
+  .device { position: absolute; left: 32px; top: 456px; width: 208px; height: 140px; }
+  .pad { position: absolute; inset: 0; border-radius: 13px; background: #e9ebec; box-shadow: 0 0 0 1px #a9aeb2; }
+  .mouse { position: absolute; left: 57px; top: -6px; width: 94px; height: 180px; border-radius: 40px 40px 0 0 / 46px 46px 0 0; background: #fbfbfb; box-shadow: 0 0 0 1px #a9aeb2; }
+  .finger { position: absolute; width: 30px; height: 170px; border-radius: 15px 15px 0 0 / 18px 18px 0 0; background: #4a5157; }
+  .finger::before { content: ''; position: absolute; left: 7px; top: 5px; width: 16px; height: 19px; border-radius: 8px 8px 6px 6px; background: #8d959b; }
+  .keys { position: absolute; left: 0; top: 0; display: flex; gap: 8px; }
+  .key { width: 100px; height: 72px; border-radius: 11px; background: #fbfbfb; box-shadow: 0 0 0 1px #a9aeb2, 0 4px 0 #a9aeb2; position: relative; font-weight: 500; }
+  .key.down { transform: translateY(3px); box-shadow: 0 0 0 1px #a9aeb2, 0 1px 0 #a9aeb2; background: #e9ebec; }
+  .key em { position: absolute; right: 11px; top: 7px; font: 500 17px/1.2 SF; } .key small { position: absolute; left: 11px; bottom: 8px; font-size: 13px; }
+  .key.num em { inset: 0; display: grid; place-items: center; font-size: 27px; }
+  #caption { position: absolute; left: 264px; top: 456px; width: 590px; font-size: 27px; line-height: 34px; font-weight: 600; letter-spacing: -.35px; }
+  #repo { position: absolute; left: 264px; top: 500px; font-size: 15px; color: #3f4549; }
+
+  /* Work: a week */
+  .cal { display: grid; grid-template-columns: 42px repeat(5, 1fr); height: 100%; font-size: 11px; }
+  .cal .day { border-left: 1px solid #e3e6e8; position: relative; } .cal .day > b { display: block; font-size: 12px; font-weight: 600; padding: 11px 9px 0; height: 37px; border-bottom: 1px solid #e3e6e8; }
+  .cal .hrs { padding-top: 37px; text-align: right; color: #6b7075; } .cal .hrs i { display: block; height: 52px; padding: 5px 7px 0 0; font-style: normal; font-size: 10px; }
+  .ev { position: absolute; left: 4px; right: 5px; border-radius: 5px; padding: 5px 7px; line-height: 14px; font-weight: 600; background: #cfe0f6; color: #123a6d; }
+  .ev.k { background: #1d4f91; color: #fff; } .ev.o { background: #e7eaec; color: #3f4549; }
+  /* Personal: a recipe */
+  .ragu { display: grid; grid-template-columns: 214px 1fr; height: 100%; font-family: "Iowan Old Style", Georgia, serif; }
+  .ragu header { background: #f6d9ce; padding: 26px 22px; } .ragu h1 { font-size: 41px; line-height: 40px; letter-spacing: -1px; font-weight: 700; color: #8e2613; }
+  .ragu header p { margin-top: 14px; font-size: 14px; line-height: 20px; }
+  .ragu section { padding: 27px 30px; font-size: 15px; line-height: 21px; } .ragu dl { display: grid; grid-template-columns: 62px 1fr; row-gap: 5px; margin-bottom: 20px; } .ragu dt { font-weight: 700; } .ragu dd { margin: 0; }
+  .ragu section p { max-width: 310px; margin-bottom: 11px; }
+  /* Side Project: a pull request */
+  .pr h1 { font-size: 20px; font-weight: 600; padding: 19px 24px 3px; } .pr h1 span { color: #6b7075; font-weight: 400; }
+  .pr > p { padding: 0 24px 15px; color: #4c5358; } .pr .merge { color: #1a7f37; font-weight: 600; }
+  .pr .file { margin: 0 24px; border: 1px solid #d5dadd; border-radius: 7px; overflow: hidden; font: 12px/23px Mono, Menlo, monospace; }
+  .pr .file > b { display: block; padding: 5px 13px; font-weight: 600; background: #f3f5f6; border-bottom: 1px solid #d5dadd; }
+  .pr pre { font: inherit; padding-left: 44px; position: relative; } .pr pre::before { content: attr(n); position: absolute; left: 0; width: 30px; text-align: right; color: #81888d; }
+  .pr .add { background: #dcf5e1; } .pr .del { background: #fde4e1; }
+  /* Band: a set list */
+  .set { background: #f3f7f1; height: 100%; padding: 22px 30px; } .set h1 { font: 800 27px/32px "Avenir Next Condensed", "Avenir Next"; color: #14503a; }
+  .set > p { color: #4c5b53; margin-bottom: 13px; } .set ol { padding: 0; list-style: none; counter-reset: n; }
+  .set li { counter-increment: n; display: grid; grid-template-columns: 38px 1fr 90px 40px; align-items: baseline; border-top: 1px solid #c4d3c8; font: 600 22px/40px "Avenir Next Condensed", "Avenir Next"; }
+  .set li::before { content: counter(n); color: #1f6b4a; } .set li span { font: 500 13px SF; color: #4c5b53; }
+
+  /* End card and social image */
+  #card { position: absolute; inset: 0; background: var(--ground); overflow: hidden; }
+  #card .win { transform-origin: 0 0; box-shadow: -1px 0 0 #0002; }
+  #card > div > h1 { position: absolute; font-weight: 700; letter-spacing: -2.4px; }
+  #card > div > p { position: absolute; }
+</style>
+<div id="stage"></div>
+<script>
+const svg = (body, box = 16) => `<svg viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const flat = body => `<svg viewBox="0 0 16 16">${body}</svg>`;
+const letter = (c, bg, fg = '#fff', r = 4) => flat(`<rect width="16" height="16" rx="${r}" fill="${bg}"/><text x="8" y="12" text-anchor="middle" font-size="11" font-weight="700" fill="${fg}">${c}</text>`);
+const ICON = {
+  cal: flat('<rect width="16" height="16" rx="3" fill="#fff"/><path d="M0 3a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2H0z" fill="#e0452f"/><text x="8" y="13.6" text-anchor="middle" font-size="8.5" font-weight="700" fill="#17191b">11</text>'),
+  mail: flat('<rect y="2" width="16" height="12" rx="2.5" fill="#fff"/><path d="M1.5 4 8 9l6.5-5" stroke="#1d4f91" stroke-width="1.7" fill="none"/>'),
+  sheet: flat('<rect width="16" height="16" rx="3" fill="#2f9e5b"/><path d="M3 6h10M3 10h10M8 3v10" stroke="#fff" stroke-width="1.4"/>'),
+  branch: flat('<circle cx="8" cy="8" r="8" fill="#17191b"/><path d="M5.5 5.5v5M10.5 5.5c0 3-5 2-5 4" stroke="#fff" stroke-width="1.3" fill="none"/><circle cx="5.5" cy="4.5" r="1.5" fill="#fff"/><circle cx="10.5" cy="4.5" r="1.5" fill="#fff"/><circle cx="5.5" cy="11.5" r="1.5" fill="#fff"/>'),
+  bars: flat('<rect x="1" y="8" width="3.6" height="7" rx="1" fill="#1d4f91"/><rect x="6.2" y="4" width="3.6" height="11" rx="1" fill="#1d4f91"/><rect x="11.4" y="1" width="3.6" height="14" rx="1" fill="#1d4f91"/>'),
+  plane: flat('<circle cx="8" cy="8" r="8" fill="#17496e"/><path d="M3 8.5 13 4l-3.5 9-2-3.5z" fill="#fff"/>'),
+};
+
+const calendar = () => {
+  const days = { 'Mon 11': [[0, 1, 'Standup', 'o'], [1.5, 1.5, 'Pricing review']], 'Tue 12': [[.5, 2, 'Design crit', 'k'], [4, 1.5, '1:1 with Priya']],
+    'Wed 13': [[0, 1, 'Standup', 'o'], [2, 2.5, 'Launch rehearsal', 'k']], 'Thu 14': [[1, 1.5, 'Vendor call'], [3.5, 1.5, 'Budget draft']], 'Fri 15': [[0, 1, 'Standup', 'o'], [2.5, 2, 'Team lunch']] };
+  return `<div class="cal"><div class="hrs">${['9 AM', '10 AM', '11 AM', '12 PM', '1 PM', '2 PM'].map(h => `<i>${h}</i>`).join('')}</div>${Object.entries(days).map(([d, evs]) =>
+    `<div class="day"><b>${d}</b>${evs.map(([at, len, name, k = '']) => `<div class="ev ${k}" style="top:${41 + at * 52}px;height:${len * 52 - 4}px">${name}</div>`).join('')}</div>`).join('')}</div>`;
+};
+const recipe = () => `<div class="ragu"><header><h1>Sunday ragù</h1><p>Serves six, with enough left for Tuesday.</p><p>Three hours, mostly waiting.</p></header>
+  <section><dl><dt>500 g</dt><dd>beef chuck, in big pieces</dd><dt>300 g</dt><dd>pork sausage, casings off</dd><dt>2</dt><dd>onions, finely chopped</dd><dt>800 g</dt><dd>whole tomatoes, crushed by hand</dd><dt>1 glass</dt><dd>of whatever red is open</dd></dl>
+  <p>Brown the beef well on every side. Don’t rush this part.</p><p>Soften the onions in the same pot, then add the wine and scrape up the bottom.</p></section></div>`;
+const pull = () => `<div class="pr"><h1>Round invoice totals once <span>#214</span></h1><p><span class="merge">Ready to merge.</span> All 38 checks passed.</p>
+  <div class="file"><b>billing/invoice.py</b>${[[41, '', 'def total(self):'], [42, 'del', '    lines = [round(l.amount, 2) for l in self.lines]'], [43, 'del', '    return round(sum(lines) * (1 + self.tax), 2)'],
+    [42, 'add', '    subtotal = sum(l.amount for l in self.lines)'], [43, 'add', '    return round(subtotal * (1 + self.tax), 2)'], [44, '', ''], [45, '', 'def is_paid(self):'], [46, '', '    return self.paid_at is not None']]
+    .map(([n, k, code]) => `<pre n="${n}" class="${k}">${code || ' '}</pre>`).join('')}</div></div>`;
+const setlist = () => `<div class="set"><h1>Friday at the Larkspur</h1><p>Load in at 6, on at 9. Bring the spare DI box.</p><ol>${[['Copper Wire', 'capo 2', '3:40'], ['Long Way to Tulsa', 'drop D', '4:15'],
+  ['Half the Rent', '', '2:58'], ['Slow Ferry', 'capo 4', '5:02'], ['Porch Light', '', '3:21'], ['Good Dog', 'all sing', '3:47']].map(([a, b, c]) => `<li>${a}<span>${b}</span><span>${c}</span></li>`).join('')}</ol></div>`;
+
+const P = [
+  { name: 'Work', emoji: '💼', frame: '#1d4f91', on: '#fff', tab: '#fff', ontab: '#17191b', field: '#163f76', halo: '#c5d8f1', url: 'calendar.example.com/week', page: calendar(),
+    tabs: [['cal', 'Calendar'], ['mail', 'Inbox (12)'], ['sheet', 'Q1 budget'], [letter('N', '#f0b323', '#17191b'), 'Standup notes']] },
+  { name: 'Personal', emoji: '🏠', frame: '#cf432b', on: '#fff', tab: '#fff', ontab: '#17191b', field: '#ae3520', halo: '#f8d0c6', url: 'recipes.example.com/sunday-ragu', page: recipe(),
+    tabs: [[letter('R', '#8e2613'), 'Sunday ragù'], ['plane', 'Flights to Lisbon'], [letter('B', '#17191b', '#fff', 8), 'Bank'], [letter('L', '#2f9e5b'), 'Library holds']] },
+  { name: 'Side Project', emoji: '🚀', frame: '#f0b323', on: '#17191b', tab: '#fff', ontab: '#17191b', field: '#fbd978', halo: '#fae3a8', url: 'git.example.com/tally/pull/214', page: pull(),
+    tabs: [['branch', 'Pull request #214'], ['bars', 'Signups this week'], [letter('D', '#cf432b'), 'Deploy log'], [letter('T', '#1f6b4a'), 'Tally landing page']] },
+  { name: 'Band', emoji: '🎸', frame: '#1f6b4a', on: '#fff', tab: '#fff', ontab: '#17191b', field: '#17543a', halo: '#c3e0d1', url: 'docs.example.com/larkspur-set', page: setlist(),
+    tabs: [[letter('S', '#14503a'), 'Friday set list'], [letter('V', '#f0b323', '#17191b'), 'Van rental'], [letter('M', '#cf432b', '#fff', 8), 'Rough mixes'], ['cal', 'Shows']] },
+];
+
+const win = (i, { open = 4, nudge = 0, style = '' } = {}) => { const p = P[i]; return `
+  <div class="win" style="--frame:${p.frame};--on:${p.on};--tab:${p.tab};--ontab:${p.ontab};--field:${p.field};--halo:${p.halo};${style}">
+    <div class="side"><div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+      ${p.tabs.map(([ic, t], n) => `<div class="tab ${n ? '' : 'on'}">${ICON[ic] || ic}${t}</div>`).join('')}
+      <div class="dots" style="transform:translateX(${nudge}px)">${P.map((q, n) => `<b class="${n === i ? 'on' : n >= open ? 'shut' : ''}">${q.emoji}</b>`).join('')}</div>
+      <div class="new">${svg('<path d="M8 2v12M2 8h12"/>')}New tab</div></div>
+    <div class="main"><div class="bar">${svg('<path d="M14 8H2M7 3 2 8l5 5"/>')}${svg('<path d="M13.5 8A5.5 5.5 0 1 1 11.8 4M12 1v3.2H8.8"/>')}<div class="url">${p.url}</div>${svg('<path d="M8 3v.01M8 8v.01M8 13v.01" stroke-width="2.6"/>')}</div>
+    <div class="page">${p.page}</div></div>
+  </div>`; };
+const hud = (i, a, open) => `<div class="hud" style="opacity:${a};transform:translateX(-50%) scale(${.94 + .06 * a})"><div class="face" style="background:${P[i].frame}">${P[i].emoji}</div>
+  <div><strong>${P[i].name}</strong><div class="pips">${P.map((q, n) => `<i style="background:${n < open || n === i ? q.frame : '#c3c7ca'};${n === i ? 'width:14px' : ''}"></i>`).join('')}</div></div></div>`;
+const prompt = (i, pressed) => `<div class="prompt"><div class="face" style="background:${P[i].frame}">${P[i].emoji}</div><h2>Open ${P[i].name}?</h2><p>This space has no window yet.</p>
+  <div class="row"><span>Cancel <kbd>esc</kbd></span><span class="go" style="background:${pressed ? '#14503a' : P[i].frame}">Open <kbd>⌃${i + 1}</kbd></span></div></div>`;
+const pointer = `<svg id="pointer" viewBox="0 0 19 28"><path d="M1.5 1.5v20.5l4.8-4.5 3.3 7.8 3.7-1.6-3.3-7.6h6.5z" fill="#000" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+const settle = x => 1 - Math.pow(1 - clamp(x), 4);
+
+// Each switch happens on one frame, as it does in the app.
+const SWIPES = [{ at: .9, to: 1, on: 'pad' }, { at: 3.2, to: 2, on: 'mouse' }];
+const KEYS = [{ at: 5.5, n: 1 }, { at: 7.6, n: 4 }, { at: 9.2, n: 4 }];
+const SWITCH = [[-9, 0], [1.28, 1], [3.58, 2], [5.58, 0], [9.28, 3]];
+const PROMPT = [7.68, 9.28], DEMO_END = 11.2, CARD_IN = .7;
+const CAPTIONS = [[0, 'Slide two fingers over your tabs.'], [2.5, 'A Magic Mouse works too.'], [4.8, 'Or press Control and a number.'], [6.9, 'If a profile is closed, press again to open it.']];
+const last = (list, t) => list.filter(x => x[0] <= t).at(-1);
+
+function device(t) {
+  const s = t < 2.5 ? SWIPES[0] : t < 4.8 ? SWIPES[1] : null;
+  if (s) {
+    const u = ease((t - s.at) / .5), down = clamp((t - s.at + .4) / .3) * clamp((s.at + 1.05 - t) / .35);
+    const travel = s.on === 'pad' ? 84 : 20, x = 104 + travel / 2 - travel * u;
+    const lift = 105 * (1 - ease(down));
+    return `<div class="device"><div class="${s.on}"></div>${[-1, 1].map(k => `<div class="finger" style="left:${x + k * 17 - 15}px;top:${(k < 0 ? 36 : 28) + lift}px"></div>`).join('')}</div>`;
+  }
+  const down = KEYS.some(k => t >= k.at && t < k.at + .26), n = t < 6.9 ? 1 : 4;
+  const press = down ? 'down' : '';
+  return `<div class="device"><div class="keys"><div class="key ${press}"><em>⌃</em><small>control</small></div><div class="key num ${press}"><em>${n}</em></div></div></div>`;
+}
+
+function demo(t, cta) {
+  const [at, i] = last(SWITCH, t), open = i === 3 ? 4 : 3;
+  const s = SWIPES.find(s => t >= s.at && t < SWITCH[s.to][0]);
+  const nudge = s ? -8 * ease((t - s.at) / .38) : 0;
+  const a = at < 0 ? 0 : Math.min(settle((t - at) / .16), clamp((at + 1.15 - t) / .2));
+  const asking = t >= PROMPT[0] && t < PROMPT[1];
+  return win(i, { open, nudge }) + (a > 0 ? hud(i, a, open) : '') + (asking ? prompt(3, t >= 9.2) : '') + (t < 4.8 ? pointer : '') + device(t) +
+    `<div id="caption">${last(CAPTIONS, t)[1]}</div>` + (cta ? '<div id="repo">github.com/jmitchel3/profileslide</div>' : '');
+}
+
+// Four windows fanned so every sidebar shows, dealt out from the last one.
+function card(u, { w, h, scale, x, y, step, text }) {
+  const e = settle(u), from = { x: 32, y: 28, s: 1 };
+  const s = from.s + (scale - from.s) * e;
+  const wins = P.map((_, i) => { const tx = from.x + (x + i * step - from.x) * e, ty = from.y + (y - from.y) * e; return win(i, { style: `left:0;top:0;transform:translate(${tx}px,${ty}px) scale(${s})` }); });
+  return `<div id="card" style="width:${w}px;height:${h}px">${wins.join('')}<div style="opacity:${clamp((u - .45) / .3)}">${text}</div></div>`;
+}
+const END = { w: 880, h: 560, scale: .78, x: 32, y: 32, step: 162.2, text: `<h1 style="left:30px;top:376px;font-size:70px;line-height:76px">ProfileSlide</h1>
+  <p style="left:34px;top:462px;font-size:23px;line-height:30px;font-weight:500">Switch Chrome profiles with a swipe.</p>
+  <p style="left:34px;top:499px;font-size:16px;line-height:24px;color:#3f4549">Free and open source for macOS: github.com/jmitchel3/profileslide</p>` };
+const SOCIAL = { w: 1280, h: 640, scale: .98, x: 56, y: 48, step: 203.8, text: `<h1 style="left:52px;top:464px;font-size:104px;line-height:112px;letter-spacing:-2.8px">ProfileSlide</h1>
+  <p style="left:716px;top:486px;font-size:29px;line-height:38px;font-weight:500">Switch Chrome profiles with a swipe.</p>
+  <p style="left:716px;top:530px;font-size:21px;line-height:30px;color:#3f4549">Free and open source for macOS</p>` };
+
+const stage = document.getElementById('stage');
+window.duration = cta => cta ? DEMO_END + CARD_IN + 3 : DEMO_END;
+window.seek = (t, cta) => { stage.innerHTML = t < DEMO_END ? demo(t, cta) : card((t - DEMO_END) / CARD_IN, END); };
+window.social = () => { stage.style.cssText = 'width:1280px;height:640px'; stage.innerHTML = card(1, SOCIAL); };
+
+const q = new URLSearchParams(location.search);
+if (q.has('card')) social();
+else if (q.has('t')) seek(+q.get('t'), q.has('cta'));
+else if (!q.has('still')) { const cta = q.has('cta'), t0 = performance.now(); (function tick() { seek(((performance.now() - t0) / 1000) % duration(cta), cta); requestAnimationFrame(tick); })(); }
+</script>
+</html>

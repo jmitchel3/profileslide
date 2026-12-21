@@ -22,7 +22,7 @@ Slide two fingers over Chrome’s vertical tab sidebar, on a trackpad or Magic M
 
 Press `⌃Space` in Chrome, or `⌃⌥Space` in any app. Type a few letters to find an open tab in any profile, or a saved page in a sleeping one.
 
-<img src="docs/command-bar.png" width="510" alt="Searching for github shows matching tabs from Personal and Work and a saved page from the sleeping Design profile.">
+<img src="docs/command-bar.png" width="510" alt="Searching for lisbon shows matching tabs from Work and Personal and a saved page from the sleeping Band profile.">
 
 ### Open links in the right profile
 

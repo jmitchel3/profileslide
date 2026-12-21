@@ -5,13 +5,14 @@ struct SetupIllustration: View {
     let step: SetupStep
     var openingDot = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let tint = Color.indigo
+    // Two profiles, told apart by theme color.
+    private let tint = Color.blue
+    private let other = Color.orange
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 14)
-                .fill(LinearGradient(colors: [tint.opacity(0.09), Color.teal.opacity(0.12)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(Color.primary.opacity(0.1))
             switch step {
             case .tabs:
                 HStack(spacing: 14) {
@@ -84,8 +85,8 @@ struct SetupIllustration: View {
                                 .offset(x: openingDot ? 8 : (shifted ? 10 : -10))
                             HStack(spacing: 9) {
                                 Circle().fill(tint).frame(width: shifted ? 6 : 9, height: shifted ? 6 : 9)
-                                Circle().strokeBorder(Color.teal, lineWidth: 1.5)
-                                    .background(Circle().fill(openingDot ? Color.clear : Color.teal))
+                                Circle().strokeBorder(other, lineWidth: 1.5)
+                                    .background(Circle().fill(openingDot ? Color.clear : other))
                                     .frame(width: shifted ? 9 : 6, height: shifted ? 9 : 6)
                             }
                             .frame(maxWidth: .infinity)
@@ -102,7 +103,7 @@ struct SetupIllustration: View {
                     }
                     ForEach([0.58, 0.90, 0.72], id: \.self) { fraction in
                         GeometryReader { proxy in
-                            Capsule().fill((shifted ? Color.teal : tint).opacity(0.23))
+                            Capsule().fill((shifted ? other : tint).opacity(0.23))
                                 .frame(width: proxy.size.width * fraction)
                         }
                         .frame(height: 4)
