@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.31 (2026-12-21)
+
+- Match Chrome windows with pinned or status-suffixed active tabs
+
 ## 0.0.30 (2026-12-16)
 
 - Rewrite the README around swiping between Chrome profiles and move reference docs into docs/
