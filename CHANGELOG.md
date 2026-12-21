@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.32 (2026-12-21)
+
+- Redraw the demo, social and setup images with flat color and realistic Chrome profiles
+
 ## 0.0.31 (2026-12-21)
 
 - Match Chrome windows with pinned or status-suffixed active tabs
