@@ -37,10 +37,16 @@ nonisolated struct ChromeEvents: TabSelector {
 
     @discardableResult
     private func send(_ action: String, to ref: Descriptor, value: Descriptor? = nil) throws -> Descriptor? {
+        var parameters = ["----": ref]
+        if let value { parameters["data"] = value }
+        return try send(action, parameters)
+    }
+
+    @discardableResult
+    private func send(_ action: String, _ parameters: [String: Descriptor]) throws -> Descriptor? {
         let event = Descriptor(eventClass: code("core"), eventID: code(action),
                                targetDescriptor: Descriptor(processIdentifier: pid), returnID: -1, transactionID: 0)
-        event.setParam(ref, forKeyword: code("----"))
-        if let value { event.setParam(value, forKeyword: code("data")) }
+        for (key, value) in parameters { event.setParam(value, forKeyword: code(key)) }
         let reply: Descriptor
         do {
             reply = try event.sendEvent(options: [.waitForReply, .canInteract], timeout: 5)
@@ -89,6 +95,17 @@ nonisolated struct ChromeEvents: TabSelector {
         // The scripting dictionary exposes a writable, one-based active tab index.
         let property = try object("prop", "prop", Descriptor(typeCode: code("acTI")), in: window(windowID))
         try send("setd", to: property, value: Descriptor(int32: Int32(index + 1)))
+    }
+
+    /// Chrome refuses its own chrome:// pages on the command line, but opens them for a script.
+    func openTab(_ url: String, in windowID: String) throws {
+        let end = Descriptor.record()
+        end.setDescriptor(try window(windowID), forKeyword: code("kobj"))
+        end.setDescriptor(Descriptor(enumCode: code("end ")), forKeyword: code("kpos"))
+        guard let location = end.coerce(toDescriptorType: code("insl")) else { throw TabError.unavailable }
+        let properties = Descriptor.record()
+        properties.setDescriptor(Descriptor(string: url), forKeyword: code("URL "))
+        try send("crel", ["kocl": Descriptor(typeCode: code("CrTb")), "insh": location, "prdt": properties])
     }
 
     func closeWindow(id: String) throws {

@@ -28,6 +28,10 @@ Press `⌃Space` in Chrome, or `⌃⌥Space` in any app. Type a few letters to f
 
 Send GitHub links from Slack to Work and everything else to Personal. Set rules by site, subdomain or path, or have ProfileSlide ask each time.
 
+### Give each profile its own color
+
+Optional Chrome themes are built in, in any solid color, so you can tell Work from Personal at a glance. Chrome asks you to load each theme yourself, and the [guide](docs/guide.md#coloring-each-profiles-windows) shows how.
+
 ### Sleep profiles you’re not using
 
 Save a profile’s tabs and close its windows to free memory. Its pages come back when you switch to it again. Idle profiles can sleep automatically after 1, 2 or 4 hours (off by default).

@@ -7,6 +7,7 @@
 - [Finding tabs and switching profiles](#finding-tabs-and-switching-profiles)
 - [Routing links from other apps](#routing-links-from-other-apps)
 - [Saving, sleeping and moving tabs](#saving-sleeping-and-moving-tabs)
+- [Coloring each profile’s windows](#coloring-each-profiles-windows)
 - [Settings](#settings)
 
 ## Setup
@@ -31,6 +32,7 @@ The guide appears automatically once. **Finish later**, Esc, or closing the wind
 - **Link Routing** can open links from Mail, Slack and other apps in the right Chrome profile. Set rules for specific hosts, subdomains and paths.
 - **Pinned tab & tab group lock**: pressing `⌘W` on a pinned tab or a tab inside a Chrome Tab Group jumps back to your previous unlocked tab (or cycles to another tab) instead of closing it, middle-clicking won't close locked tabs or group headers, and moving a locked tab opens it in the target profile while keeping the source tab in place.
 - **Optional menu bar companion**: jump to any Chrome profile, move the active tab, or sleep open profiles from any app (off by default; enable in Settings).
+- **Window colors**: make a solid Chrome theme for each profile. The dots match it.
 - An emoji per profile, custom order, swipe sensitivity & reverse direction, and hide profiles you don't use.
 - Per profile, choose what it opens with when it has no window: a new tab, its last session, or a fixed list of pages (fill it from the current tabs or the profile's top sites). Sleeping a profile saves its tabs for a one-time restore the next time you wake it.
 
@@ -84,6 +86,18 @@ Switch to a sleeping profile to restore its pages. ProfileSlide checks the URLs 
 **Move** opens a URL in the other profile. It closes the source only after verifying a new destination tab and rechecking the original. Locked tabs and moves started with Chrome in the background leave the original open. If Chrome redirects the new page or verification fails, check both profiles before retrying.
 
 These features transfer URLs only. Save unfinished work first. Form data, navigation history, window layout, active selection, pinned state and tab groups are outside the saved session. With **Last Session**, a successful snapshot of only New Tab pages clears the old list.
+
+## Coloring each profile’s windows
+
+Chrome’s own color picker gives windows a pale tint. ProfileSlide has optional themes built in, and can make one in any solid color, so each profile’s windows and tab sidebar are easy to tell apart. The profile’s dot, switch banner and search labels use the same color.
+
+1. In Settings, click the palette next to a profile. Under **Window Color**, pick a color and choose **Install Theme…**. ProfileSlide copies the theme’s folder path and opens Chrome’s Extensions page in that profile.
+2. Turn on **Developer mode** at the top right, then choose **Load unpacked**.
+3. Press ⇧⌘G, paste, and press Return. Then choose **Select**.
+
+Chrome doesn’t let other apps install themes, so you do steps 2 and 3 once for each color in each profile. Themes stay in `~/Library/Application Support/ProfileSlide/themes/`. Keep the folder: Chrome loads them from there. To go back, choose a color or reset the theme in Chrome’s **Customize Chrome** panel.
+
+Themes from the Chrome Web Store work too. The dot picks up their color.
 
 ## Settings
 

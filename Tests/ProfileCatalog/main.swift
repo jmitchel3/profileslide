@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import SQLite3
 
 // Use only disposable profile data. The test logger also ensures the catalog
@@ -37,6 +37,31 @@ precondition(profiles.map(\.dir) == ["Profile 1", "Default"])
 precondition(profiles[0].accountName == "Morgan" && profiles[0].email == "test@example.com")
 precondition(profiles[0].color != nil && profiles[1].color == nil)
 precondition(!fileManager.fileExists(atPath: config.path))
+
+func rgb(_ color: NSColor?) -> Int? {
+    color.map { Int(($0.redComponent * 255).rounded()) << 16 | Int(($0.greenComponent * 255).rounded()) << 8 | Int(($0.blueComponent * 255).rounded()) }
+}
+func setPreferences(_ obj: Any, age: TimeInterval) throws {
+    let url = work.appendingPathComponent("Preferences")
+    try writeJSON(obj, to: url)
+    try fileManager.setAttributes([.modificationDate: Date(timeIntervalSinceNow: age)], ofItemAtPath: url.path)
+}
+let themes = folder.appendingPathComponent("themes")
+let theme = ProfileTheme(rgb: 0x1f6b4a)
+let themeFolder = try theme.write(in: themes)
+precondition(themeFolder.lastPathComponent == "1F6B4A" && ProfileTheme(installedAt: themeFolder.path) == theme)
+precondition(ProfileTheme(installedAt: themeFolder.appendingPathComponent("Cached Theme.pak").path) == theme)
+precondition(ProfileTheme(installedAt: themes.path) == nil)
+precondition(ProfileTheme.presets.first { $0.name == "Yellow" }!.theme.text.rgb == 0x17191b && theme.text.rgb == 0xffffff)
+// An installed theme wins over the color Chrome remembers from its own picker.
+try setPreferences(["browser": ["theme": ["user_color2": 0x123456]],
+                    "extensions": ["theme": ["id": "a", "pack": themeFolder.path]]], age: 10)
+precondition(rgb(catalog.refreshThemeColor("Profile 1")) == 0x1f6b4a)
+precondition(rgb(catalog.loadProfiles()[0].color) == 0x1f6b4a && catalog.installedTheme("Profile 1") == theme)
+try setPreferences(["browser": ["theme": ["user_color2": 0x123456]],
+                    "extensions": ["theme": ["id": "user_color_theme_id"]]], age: 20)
+precondition(rgb(catalog.refreshThemeColor("Profile 1")) == 0x123456 && catalog.installedTheme("Profile 1") == nil)
+print("Generated themes, readable text and installed theme colors passed")
 catalog.writeDefaultConfig()
 precondition(catalog.configEntries().map(\.dir) == ["Profile 1", "Default"])
 var prefs = catalog.preferences

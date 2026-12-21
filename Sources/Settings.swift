@@ -205,6 +205,12 @@ struct ProfileRow: View {
             }
             Spacer()
             Button(action: onDetails) {
+                Image(systemName: "paintpalette").foregroundStyle(.secondary).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Choose a window color")
+            .accessibilityLabel("Window color for \(row.name)")
+            Button(action: onDetails) {
                 HStack(spacing: 3) {
                     Text(row.opens.title)
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold))
@@ -354,7 +360,7 @@ struct SettingsView: View {
             } header: {
                 Text("Profiles")
             } footer: {
-                Text("Drag to reorder. Click an icon to change its emoji. Hold ⌥ and click a dot to move the current tab to that profile; right-click a dot to sleep or switch.")
+                Text("Drag to reorder. Click an icon to change its emoji, or the palette to give the profile’s Chrome windows a solid color. Hold ⌥ and click a dot to move the current tab to that profile; right-click a dot to sleep or switch.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
@@ -618,6 +624,7 @@ struct ProfileDetailView: View {
                         }
                     }
                 }
+                ProfileThemeSection(row: row)
                 switch row.opens {
                 case .pages: pagesSection
                 case .lastSession: sessionSection

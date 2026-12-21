@@ -15,7 +15,7 @@ build/tests/tab-actions
 swiftc "${flags[@]}" Sources/PinnedTabLogic.swift Sources/PinnedTabs.swift Sources/ChromeSidebar.swift \
     Tests/TabStrip/main.swift -o build/tests/tab-strip
 build/tests/tab-strip
-swiftc "${flags[@]}" "${profiles[@]}" Sources/ProfileCatalog.swift Sources/TopSites.swift \
+swiftc "${flags[@]}" "${profiles[@]}" Sources/ProfileCatalog.swift Sources/ProfileTheme.swift Sources/TopSites.swift \
     Tests/ProfileCatalog/main.swift -o build/tests/profile-catalog
 build/tests/profile-catalog
 swiftc "${flags[@]}" Sources/LinkRouting.swift Tests/LinkRouting/main.swift -o build/tests/link-routing
