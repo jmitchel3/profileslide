@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.34 (2026-12-21)
+
+- Add optional built-in Chrome themes that give each profile a solid window color
+
 ## 0.0.33 (2026-12-21)
 
 - Show the setup screenshot with its default button active
