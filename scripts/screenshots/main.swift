@@ -44,7 +44,7 @@ final class FrontmostLookWindow: NSWindow {
 
 /// Shows the view briefly in a window of ours and captures that window, which needs no Screen Recording permission.
 func capture(_ view: some View, to path: String) async {
-    let host = NSHostingView(rootView: view)
+    let host = NSHostingView(rootView: view.environment(\.controlActiveState, .key))
     let size = host.fittingSize
     let window = FrontmostLookWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
     let backdrop = NSView(frame: CGRect(origin: .zero, size: size))
@@ -53,6 +53,7 @@ func capture(_ view: some View, to path: String) async {
     host.frame = backdrop.bounds
     backdrop.addSubview(host)
     window.contentView = backdrop
+    NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
     window.hasShadow = false
     window.center()
     window.orderFrontRegardless()
