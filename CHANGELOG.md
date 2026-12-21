@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.33 (2026-12-21)
+
+- Show the setup screenshot with its default button active
+
 ## 0.0.32 (2026-12-21)
 
 - Redraw the demo, social and setup images with flat color and realistic Chrome profiles
