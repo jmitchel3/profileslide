@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.35 (2026-12-23)
+
+- Dock slim profile dots below Chrome's New Tab button when the tab list is full
+
 ## 0.0.34 (2026-12-21)
 
 - Add optional built-in Chrome themes that give each profile a solid window color
