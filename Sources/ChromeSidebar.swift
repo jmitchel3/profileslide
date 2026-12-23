@@ -37,3 +37,17 @@ func containsTabStrip(_ e: AXUIElement, at p: CGPoint, windowFrame wf: CGRect) -
         return isTabStrip(c, windowFrame: wf)
     }
 }
+
+struct DotsPlacement: Equatable {
+    let maxY: CGFloat
+    let compact: Bool
+}
+
+/// Where the dots' panel ends, in top-left coordinates. A full tab list pushes the New Tab button to
+/// the bottom of the sidebar, so slim dots go in the gap below it. Above it they would cover tabs.
+func dotsPlacement(sidebar f: CGRect, window wf: CGRect, newTab: CGRect?) -> DotsPlacement {
+    let regular = DotsPlacement(maxY: f.maxY - 10, compact: false)
+    guard let newTab, newTab.maxY > regular.maxY - 36 else { return regular }
+    if wf.maxY - newTab.maxY >= 20 { return DotsPlacement(maxY: wf.maxY - 1, compact: true) }
+    return DotsPlacement(maxY: newTab.minY - 8, compact: false)
+}

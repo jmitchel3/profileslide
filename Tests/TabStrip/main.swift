@@ -203,3 +203,17 @@ precondition(!containsTabStrip(outer, at: CGPoint(x: 400, y: 500), windowFrame: 
 host.kids = [AXUIElement("AXWebArea", [column])]
 precondition(findTabStrip(in: host) == nil)
 print("Short Chrome sidebar, overlapping sibling and web content checks passed")
+
+// Dots stay at the bottom until the New Tab button reaches them, then go below it, clear of the tabs.
+let sidebarRect = CGRect(x: 0, y: 79, width: 240, height: 1026)
+let chromeRect = CGRect(x: 0, y: 33, width: 1728, height: 1084)
+func newTab(_ y: CGFloat) -> CGRect { CGRect(x: 12, y: y, width: 216, height: 32) }
+let atBottom = DotsPlacement(maxY: 1095, compact: false)
+precondition(dotsPlacement(sidebar: sidebarRect, window: chromeRect, newTab: nil) == atBottom)
+precondition(dotsPlacement(sidebar: sidebarRect, window: chromeRect, newTab: newTab(1020)) == atBottom)
+precondition(dotsPlacement(sidebar: sidebarRect, window: chromeRect, newTab: newTab(1064))
+    == DotsPlacement(maxY: 1116, compact: true))
+// A Chrome layout with no gap below the button keeps the dots above it.
+precondition(dotsPlacement(sidebar: sidebarRect, window: sidebarRect, newTab: newTab(1064))
+    == DotsPlacement(maxY: 1056, compact: false))
+print("Profile dots placement checks passed")

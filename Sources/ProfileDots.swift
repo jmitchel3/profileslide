@@ -81,8 +81,17 @@ final class DotsView: NSView {
     var label: String? { didSet { if label != oldValue { canvas.needsDisplay = true } } }
 
     let dot: CGFloat = 7, activeDot: CGFloat = 9, maxSpacing: CGFloat = 24
-    let pillBottom: CGFloat = 2
-    let pillHeight: CGFloat = 30
+    /// Slim dots that fit between Chrome's New Tab button and the window's bottom edge.
+    var compact = false {
+        didSet {
+            guard compact != oldValue else { return }
+            pillBackdrop.layer?.cornerRadius = pillHeight / 2
+            updateBackdropFrame()
+            canvas.needsDisplay = true
+        }
+    }
+    private var pillBottom: CGFloat { compact ? 1 : 2 }
+    private var pillHeight: CGFloat { compact ? 17 : 30 }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -200,13 +209,15 @@ final class DotsView: NSView {
 
     private func drawDots(_ dirtyRect: NSRect) {
         let centers = dotCenters()
+        let scale: CGFloat = compact ? 0.75 : 1
+        let haloSize: CGFloat = compact ? 16 : 24
         for (i, c) in centers.enumerated() where i < dots.count {
             let active = dots[i].active, isOpen = dots[i].isOpen
             let hovered = hoveredIndex == i
             let tintColor = dots[i].color ?? NSColor.controlAccentColor
 
             if active {
-                let halo = CGRect(x: c.x - 12, y: c.y - 12, width: 24, height: 24)
+                let halo = CGRect(x: c.x - haloSize / 2, y: c.y - haloSize / 2, width: haloSize, height: haloSize)
                 let bg = NSBezierPath(ovalIn: halo)
                 tintColor.withAlphaComponent(0.18).setFill()
                 bg.fill()
@@ -214,14 +225,14 @@ final class DotsView: NSView {
                 bg.lineWidth = 0.75
                 bg.stroke()
             } else if hovered {
-                let halo = CGRect(x: c.x - 11, y: c.y - 11, width: 22, height: 22)
+                let halo = CGRect(x: c.x - haloSize / 2 + 1, y: c.y - haloSize / 2 + 1, width: haloSize - 2, height: haloSize - 2)
                 let bg = NSBezierPath(ovalIn: halo)
                 NSColor.labelColor.withAlphaComponent(0.09).setFill()
                 bg.fill()
             }
 
             if !dots[i].emoji.isEmpty {
-                let size: CGFloat = active ? 14.5 : (hovered ? 13.5 : 12.5)
+                let size: CGFloat = (active ? 14.5 : (hovered ? 13.5 : 12.5)) * scale
                 let img = emojiImage(dots[i].emoji, size: size, gray: !isOpen && !active && !hovered)
                 let sz = img.size
                 let alpha: CGFloat = active ? 1 : (hovered ? 0.95 : (isOpen ? 0.68 : 0.45))
@@ -229,7 +240,8 @@ final class DotsView: NSView {
                                     width: sz.width, height: sz.height),
                          from: .zero, operation: .sourceOver, fraction: alpha)
                 if dots[i].sleeping {
-                    let badge = CGRect(x: c.x + min(2, effectiveSpacing / 2 - 10), y: c.y - 11, width: 10, height: 10)
+                    let badge = CGRect(x: c.x + min(2, effectiveSpacing / 2 - 10), y: c.y - 11 * scale,
+                                       width: 10 * scale, height: 10 * scale)
                     NSColor.windowBackgroundColor.setFill()
                     NSBezierPath(ovalIn: badge).fill()
                     moon?.draw(in: badge.insetBy(dx: 1, dy: 1))
@@ -240,7 +252,7 @@ final class DotsView: NSView {
                 moon.draw(in: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12))
                 continue
             }
-            let d = active ? activeDot : (hovered ? dot + 1.5 : dot)
+            let d = (active ? activeDot : (hovered ? dot + 1.5 : dot)) * scale
             let color = dots[i].color ?? NSColor.labelColor
             let path = NSBezierPath(ovalIn: CGRect(x: c.x - d / 2, y: c.y - d / 2, width: d, height: d))
             if isOpen || active {

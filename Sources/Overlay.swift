@@ -145,7 +145,7 @@ final class Overlay {
     }
 
     /// Finds Chrome's bottom-pinned New Tab (`+`) button inside the vertical tab strip so
-    /// the profile dots dock cleanly above it instead of overlapping it.
+    /// the profile dots can dock clear of it.
     private func findBottomButton(in strip: AXUIElement, sidebarFrame f: CGRect) -> AXUIElement? {
         var level = [strip]
         for _ in 0..<4 {
@@ -165,16 +165,14 @@ final class Overlay {
         return nil
     }
 
-    private func bottomAnchorMaxY(in strip: AXUIElement, sidebarFrame f: CGRect) -> CGFloat {
+    /// The New Tab button's frame, only while it sits near the bottom of the sidebar.
+    private func bottomButtonFrame(in strip: AXUIElement, sidebarFrame f: CGRect) -> CGRect? {
         if let b = bottomButton, let bf = frame(b),
            bf.maxY > f.maxY - 64 && bf.minY > f.maxY - 96 && bf.height > 12 && bf.height < 60 {
-            return bf.minY - 8
+            return bf
         }
         bottomButton = findBottomButton(in: strip, sidebarFrame: f)
-        if let b = bottomButton, let bf = frame(b) {
-            return bf.minY - 8
-        }
-        return f.maxY - 10
+        return bottomButton.flatMap(frame)
     }
 
     func sidebarFrame(in w: AXUIElement) -> CGRect? {
@@ -240,9 +238,11 @@ final class Overlay {
 
         // AX uses top-left origin on the primary screen; AppKit uses bottom-left.
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        let anchorMaxY = tabStrip.map { bottomAnchorMaxY(in: $0, sidebarFrame: f) } ?? (f.maxY - 10)
+        let placement = dotsPlacement(sidebar: f, window: lastWindowFrame ?? f,
+                                      newTab: tabStrip.flatMap { bottomButtonFrame(in: $0, sidebarFrame: f) })
+        view.compact = placement.compact
         let width = min(f.width - 12, 260), height: CGFloat = 56
-        let rect = CGRect(x: f.midX - width / 2, y: primaryHeight - anchorMaxY, width: width, height: height)
+        let rect = CGRect(x: f.midX - width / 2, y: primaryHeight - placement.maxY, width: width, height: height)
         if panel.frame != rect { panel.setFrame(rect, display: true) }
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
