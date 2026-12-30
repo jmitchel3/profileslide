@@ -8,7 +8,10 @@ func switchProfile(direction: Int) {
     let profiles = orderedProfiles()
     let pending = OpenPrompt.shared.profile?.dir ?? pendingOpen.activeDir
     guard let index = adjacentProfileIndex(in: profiles, direction: direction,
-                                          pending: pending, focused: focused) else { return }
+                                          pending: pending, focused: focused) else {
+        log(focused == nil ? "no matching profile for focused window" : "no other visible profile")
+        return
+    }
     selectProfile(at: index, in: profiles)
 }
 
@@ -126,6 +129,8 @@ func activateProfile(_ target: Profile, ifClosed: ClosedProfileAction = .open, a
     raiseProfileWindow(w, for: target, in: chrome, sourceWindow: sourceWindow)
 }
 
+private var latestRaise: UInt = 0
+
 func raiseProfileWindow(_ w: AXUIElement, for target: Profile, in chrome: NSRunningApplication,
                         sourceWindow: AXUIElement?) {
     let app = chromeAX(chrome)
@@ -153,9 +158,29 @@ func raiseProfileWindow(_ w: AXUIElement, for target: Profile, in chrome: NSRunn
     AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
     AXUIElementPerformAction(w, kAXRaiseAction as CFString)
     chrome.activate()
-    performSwitchHaptic()
-    log("switched profile")
+    // AXRaise can succeed before Chrome has changed its focused window.
+    // Never announce a stale selection or claim a switch on a current-dot click.
+    latestRaise &+= 1
+    let request = latestRaise
+    let alreadyFocused = sourceWindow.map { CFEqual($0, w) } ?? false
+    let destinationFrame = hudFrame
+    Task { @MainActor in
+        for delay in [0, 80, 200, 400] {
+            if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+            guard latestRaise == request, !chrome.isTerminated else { return }
+            guard chrome.isActive, let focused = element(app, kAXFocusedWindowAttribute),
+                  CFEqual(focused, w) else { continue }
+            log(alreadyFocused ? "selected current window" : "Chrome confirmed target window focus")
+            showFocusedProfile(target, window: w, app: app, hudFrame: destinationFrame)
+            return
+        }
+        log("Chrome did not confirm target window focus")
+        if chrome.isActive { overlay?.flash(name: "Couldn’t focus window") }
+    }
+}
 
+private func showFocusedProfile(_ target: Profile, window w: AXUIElement, app: AXUIElement, hudFrame: CGRect?) {
+    performSwitchHaptic()
     let visibleProfiles = orderedProfiles()
     var openDirs = WindowProfiles(app: app, focused: w, profiles: orderedProfiles(includeHidden: true)).openDirs
     openDirs.insert(target.dir)

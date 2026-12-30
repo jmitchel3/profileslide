@@ -159,6 +159,11 @@ final class DotsView: NSView {
         return CGRect(x: x, y: pillBottom, width: max(0, width), height: pillHeight)
     }
 
+    func containsDots(screenPoint: CGPoint) -> Bool {
+        guard let window, window.isVisible else { return false }
+        return pillRect().contains(convert(window.convertPoint(fromScreen: screenPoint), from: nil))
+    }
+
     private func updateBackdropFrame() {
         pillBackdrop.isHidden = profiles.isEmpty
         if !profiles.isEmpty {
@@ -394,6 +399,7 @@ final class DotsView: NSView {
         guard let pressedDot, profiles.contains(where: { $0.dir == pressedDot }) else { return }
         mouseMoved(with: event)
         guard let index = hoveredIndex else { return }
+        log(pressedDot == profiles[index].dir ? "dot click" : "dot drag")
         activateProfile(profiles[index])
     }
 }

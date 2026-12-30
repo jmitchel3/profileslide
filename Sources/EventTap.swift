@@ -32,6 +32,11 @@ func isOverSidebar(_ p: CGPoint, chromePid: pid_t) -> Bool {
     guard let win = chain.last, role(win) == kAXWindowRole, let wf = frame(win) else { return false }
     let roles = chain.compactMap(role)
     if roles.contains("AXWebArea") || roles.contains("AXTextField") { return false }
+    // Some Chrome builds return a covering sibling with no tab-group
+    // ancestors. Reuse the verified strip only for this same Chrome window.
+    if let current = overlay?.window, CFEqual(current, win),
+       let strip = overlay?.tabStrip, let rect = frame(strip),
+       isSidebarFrame(rect, in: wf), rect.contains(p) { return true }
     return chain.contains { isTabStrip($0, windowFrame: wf) || containsTabStrip($0, at: p, windowFrame: wf) }
 }
 
@@ -39,6 +44,7 @@ func isOverSidebar(_ p: CGPoint, chromePid: pid_t) -> Bool {
 
 var gesture = ScrollGesture()
 private var tap: CFMachPort?
+private var lastScrollLog: TimeInterval = -.infinity
 
 func handleScroll(_ event: CGEvent) -> CGEvent? {
     guard let chrome = chromeApp(), chrome.isActive else {
@@ -47,22 +53,39 @@ func handleScroll(_ event: CGEvent) -> CGEvent? {
         return event
     }
     let prefs = preferences()
-    let dx = event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2)
-    let dy = event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1)
-    let useLines = dx == 0 && dy == 0
-    let action = gesture.handle(phase: event.getIntegerValueField(.scrollWheelEventScrollPhase),
+    var dx = event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2)
+    var dy = event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1)
+    if dx == 0 && dy == 0 {
+        dx = 10 * event.getDoubleValueField(.scrollWheelEventDeltaAxis2)
+        dy = 10 * event.getDoubleValueField(.scrollWheelEventDeltaAxis1)
+    }
+    let onDots = overlay?.view.containsDots(screenPoint: event.unflippedLocation) == true
+    let phase = event.getIntegerValueField(.scrollWheelEventScrollPhase)
+    let action = gesture.handle(phase: phase,
                                 momentum: event.getIntegerValueField(.scrollWheelEventMomentumPhase),
-                                dx: useLines ? 10 * event.getDoubleValueField(.scrollWheelEventDeltaAxis2) : dx,
-                                dy: useLines ? 10 * event.getDoubleValueField(.scrollWheelEventDeltaAxis1) : dy,
+                                dx: dx, dy: dy,
                                 threshold: prefs.swipeSensitivity.threshold,
                                 reversed: prefs.reverseSwipe,
-                                overSidebar: isOverSidebar(event.location, chromePid: chrome.processIdentifier))
+                                onDots: onDots, overSidebar: isOverSidebar(event.location, chromePid: chrome.processIdentifier))
+    // Report only the kind of input received over the controls, never raw
+    // deltas, pointer positions, profile names or page content.
+    if onDots || overlay?.lastSidebarFrame?.contains(event.location) == true {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastScrollLog > 1, dx != 0 || dy != 0 {
+            lastScrollLog = now
+            let area = onDots ? "dots" : "sidebar"
+            let axis = abs(dx) > abs(dy) ? "horizontal" : "vertical"
+            let kind = phase == 0 ? "unphased" : "phased"
+            log("\(area) \(kind) \(axis) scroll: \(action == .pass ? "passed through" : "recognized")")
+        }
+    }
     overlay?.setSwipeProgress(gesture.progress)
     switch action {
     case .pass: return event
     case .suppress: return nil
     case .switchProfile(let direction):
         overlay?.setSwipeProgress(0)
+        log(onDots ? "scroll switch over dots" : "sidebar swipe recognized")
         enqueueProfileSelection { switchProfile(direction: direction) }
         return nil
     }

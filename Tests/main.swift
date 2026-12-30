@@ -49,6 +49,25 @@ precondition(roll(4.4, -25) == .suppress)
 precondition(roll(4.5, -30) == .switchProfile(1))
 precondition(roll(4.6, -80, sidebar: false) == .pass)
 precondition(wheel.handle(phase: 1, momentum: 0, dx: 60, dy: 0, overSidebar: true) == .switchProfile(-1))
+// Remote clients can forward vertical scrolling even when horizontal is unavailable.
+var row = ScrollGesture()
+func rowScroll(_ phase: Int64, _ dy: Double, dots: Bool = true, reversed: Bool = false,
+               time: Double = 0) -> ScrollGesture.Action {
+    row.handle(phase: phase, momentum: 0, dx: 0, dy: dy, time: time,
+               reversed: reversed, onDots: dots, overSidebar: true)
+}
+precondition(rowScroll(1, 20, dots: false) == .pass)
+precondition(rowScroll(2, 80) == .pass)
+precondition(rowScroll(4, 0) == .pass)
+precondition(rowScroll(128, 0) == .pass)
+precondition(rowScroll(1, -22) == .suppress)
+precondition(rowScroll(2, -25, dots: false) == .switchProfile(1))
+precondition(rowScroll(2, -50) == .suppress)
+precondition(rowScroll(4, 0) == .suppress)
+precondition(rowScroll(0, 50) == .switchProfile(-1))
+precondition(rowScroll(0, 50, time: 0.08) == .suppress)
+precondition(rowScroll(0, 50, reversed: true, time: 1) == .switchProfile(1))
+precondition(rowScroll(0, 60, dots: false, time: 2) == .pass)
 print("Gesture replays passed")
 
 let ada = Profile(dir: "Default", name: "Work", email: "one@example.com", color: nil, accountName: "Ada")
