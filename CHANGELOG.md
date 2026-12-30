@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.39 (2026-12-30)
+
+- Scroll vertically over profile dots, recognize covered sidebars and verify Chrome window focus
+
 ## 0.0.38 (2026-12-30)
 
 - Slide between profile dots by dragging or scrolling horizontally over a remote desktop
