@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let guide = SetupGuide.shared
         if AXIsProcessTrusted() {
             start()
+            if MissingAccess.current == .profiles && !guide.isFirstPresentation { guide.showAccess() }
         } else {
             Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
                 guard AXIsProcessTrusted() else { return }

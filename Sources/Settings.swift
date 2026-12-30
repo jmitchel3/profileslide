@@ -40,6 +40,7 @@ final class SettingsModel: ObservableObject {
 
     @Published var sidebarMissing = false
     @Published var accessibilityAllowed = AXIsProcessTrusted()
+    @Published var profilesBlocked = false
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled {
         didSet {
             guard launchAtLogin != (SMAppService.mainApp.status == .enabled) else { return }
@@ -61,6 +62,7 @@ final class SettingsModel: ObservableObject {
         loading = true
         defer { loading = false }
         let all = orderedProfiles(includeHidden: true)
+        profilesBlocked = catalog.accessBlocked
         unmatchedEntries = catalog.configEntries().filter { $0.profile(in: all) == nil }
         rows = all.map { p in
             let e = p.settings
@@ -435,6 +437,14 @@ struct SettingsView: View {
                         }
                     }
                 }
+                if model.profilesBlocked {
+                    LabeledContent {
+                        Button("Open Privacy Settings…", action: openProfileAccessSettings)
+                    } label: {
+                        Text("Chrome profiles blocked by macOS")
+                        Text("In Full Disk Access, turn on ProfileSlide, click Choose Folders, then allow the Google folder.")
+                    }
+                }
                 if model.accessibilityAllowed && model.sidebarMissing {
                     Label("Chrome sidebar not detected", systemImage: "sidebar.left")
                 }
@@ -451,6 +461,9 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if model.profilesBlocked { model.reload() }
+        }
         .onDrop(of: [.text], isTargeted: nil) { _ in dragging = nil; return true } // drag ended outside a row
         .frame(width: 560, height: 680)
         .sheet(isPresented: $editingShortcuts) { ShortcutEditor(model: model) }

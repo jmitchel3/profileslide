@@ -3,6 +3,7 @@ import SwiftUI
 /// Small, local illustrations of the controls the user will see in Chrome and macOS.
 struct SetupIllustration: View {
     let step: SetupStep
+    var profileAccess = false
     var openingDot = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Two profiles, told apart by theme color.
@@ -23,7 +24,8 @@ struct SetupIllustration: View {
             case .accessibility:
                 VStack(alignment: .leading, spacing: 9) {
                     Text("Privacy & Security").font(.caption).foregroundStyle(.secondary)
-                    Label("Accessibility", systemImage: "accessibility").font(.headline)
+                    Label(profileAccess ? "Full Disk Access" : "Accessibility",
+                          systemImage: profileAccess ? "internaldrive" : "accessibility").font(.headline)
                     Divider()
                     HStack {
                         AppIconTile().scaleEffect(0.55).frame(width: 25, height: 25)

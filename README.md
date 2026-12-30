@@ -42,10 +42,11 @@ There’s more in the [guide](docs/guide.md): custom shortcuts, an emoji for eac
 
 ProfileSlide makes no network requests of its own. It has no account and no analytics, and its data stays on your Mac. The code is all here to read.
 
-macOS asks for two permissions:
+ProfileSlide needs these permissions:
 
 - **Accessibility**, to recognize swipes and shortcuts and to bring Chrome windows forward.
 - **Automation**, to read, open and close Chrome tabs for search, Sleep and Move. Incognito tabs are left alone.
+- **Chrome’s folder**, on Macs where macOS blocks it, to read your list of profiles. macOS doesn’t ask for this one, so the setup guide shows you where to allow it.
 
 [What each permission is used for, and what is stored](docs/privacy.md)
 

@@ -11,6 +11,10 @@ final class ProfileCatalog {
     private var cachedOrderedProfiles: [Profile]?
     private var cachedProfiles: [Profile] = []
     private var cachedProfilesMTime: Date?
+    /// macOS can refuse to let one app read another's data, without ever asking the user.
+    private(set) var accessBlocked = false {
+        didSet { if accessBlocked != oldValue { log(accessBlocked ? "macOS blocked Chrome's profile list" : "Chrome's profile list is readable again") } }
+    }
 
     init(localStateURL: URL, configURL: URL) {
         self.localStateURL = localStateURL
@@ -114,8 +118,15 @@ final class ProfileCatalog {
     func loadProfiles() -> [Profile] {
         let mtime = (try? FileManager.default.attributesOfItem(atPath: localStateURL.path))?[.modificationDate] as? Date
         if let mtime, mtime == cachedProfilesMTime { return cachedProfiles }
-        guard let data = try? Data(contentsOf: localStateURL),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let data: Data
+        do {
+            data = try Data(contentsOf: localStateURL)
+            accessBlocked = false
+        } catch {
+            accessBlocked = (error as? CocoaError)?.code == .fileReadNoPermission
+            return cachedProfiles
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let profile = json["profile"] as? [String: Any],
               let info = profile["info_cache"] as? [String: [String: Any]] else { return cachedProfiles }
         var order = (profile["profiles_order"] as? [String]) ?? []

@@ -17,7 +17,7 @@ The first launch opens an illustrated guide.
 <img src="setup-tabs.png" width="510" alt="Step 1 of ProfileSlide setup shows Chrome tabs moving from the top of the window into the left sidebar.">
 
 1. In Chrome, choose **View → Show Tabs Vertically**. Return to ProfileSlide and select **My tabs are on the side**. [Chrome’s vertical tabs guide](https://support.google.com/chrome/answer/2391819?hl=en)
-2. Choose **Open Accessibility Settings** and turn on **ProfileSlide**. If access is already allowed, choose **Continue**.
+2. Choose **Open Accessibility Settings** and turn on **ProfileSlide**. If access is already allowed, choose **Continue**. If macOS blocks Chrome’s profile list, the guide then asks you to choose **Open Full Disk Access Settings**. Turn on **ProfileSlide**, click **Choose Folders** and allow the **Google** folder.
 3. Swipe sideways over the sidebar. If the profile is closed, choose **Open** when prompted. You can also click a dimmed dot to open that profile directly. If you have one profile, use Chrome’s profile icon to add a second. [Chrome’s profiles guide](https://support.google.com/chrome/answer/2364824?hl=en)
 
 The guide appears automatically once. **Finish later**, Esc, or closing the window saves your place. Open **Settings → Show Setup Guide…** to resume. Once you switch profiles successfully, the guide closes and the same Settings button lets you replay it.

@@ -7,6 +7,22 @@ enum SetupStep: Int {
     case tabs, accessibility, practice, finished
 }
 
+/// What macOS still has to allow before profiles can be switched.
+enum MissingAccess {
+    case accessibility, profiles
+
+    static var current: Self? {
+        guard AXIsProcessTrusted() else { return .accessibility }
+        _ = loadProfiles()
+        return catalog.accessBlocked ? .profiles : nil
+    }
+}
+
+/// macOS never prompts for another app's data. Its folder choice is behind the Full Disk Access switch.
+func openProfileAccessSettings() {
+    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+}
+
 enum PracticeHint: Equatable {
     case openWindow, enableSidebar, widenSidebar, addProfile, showProfiles, regularWindow
     case openDot(String), swipe
@@ -50,6 +66,7 @@ final class SetupGuide: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var step = SetupStep(rawValue: UserDefaults.standard.integer(forKey: progressKey)) ?? .tabs
     @Published private(set) var hint = PracticeHint.openWindow
     @Published private(set) var launchError: String?
+    @Published private(set) var missingAccess = MissingAccess.current
     private(set) var window: NSWindow?
     private var practiceTimer: Timer?
     private var expectedProfile: String?
@@ -70,7 +87,8 @@ final class SetupGuide: NSObject, ObservableObject, NSWindowDelegate {
 
     func show() {
         if step == .finished { move(to: .tabs) }
-        if step == .practice && !AXIsProcessTrusted() { move(to: .accessibility) }
+        missingAccess = .current
+        if step == .practice && missingAccess != nil { move(to: .accessibility) }
         if window == nil {
             if isFirstPresentation { UserDefaults.standard.set(step.rawValue, forKey: Self.progressKey) }
             let w = NSWindow(contentViewController: NSHostingController(rootView: SetupView(guide: self)))
@@ -85,6 +103,12 @@ final class SetupGuide: NSObject, ObservableObject, NSWindowDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Profiles worked before and macOS now blocks them, for example after a macOS update.
+    func showAccess() {
+        move(to: .accessibility)
+        show()
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -109,36 +133,62 @@ final class SetupGuide: NSObject, ObservableObject, NSWindowDelegate {
     func openAccessibility() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         if AXIsProcessTrustedWithOptions(options) {
-            move(to: .practice)
+            missingAccess = .current
+            if missingAccess == nil { move(to: .practice) } else { openProfileAccessSettings() }
         } else {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
         }
     }
 
     func permissionGranted() {
+        missingAccess = .current
         guard window != nil, step == .accessibility else { return }
-        move(to: .practice)
+        if missingAccess == nil { move(to: .practice) }
         show()
+    }
+
+    /// Keeps the switch in progress, which move(to:) would forget.
+    private func startPractice() {
+        let target = expectedProfile
+        move(to: .practice)
+        expectedProfile = target
     }
 
     /// A click on the current dot, a failed raise, or switching windows in Chrome by
     /// hand must not count as finishing the exercise.
     func willSwitch(to target: String, in app: AXUIElement) {
-        guard step == .practice, window != nil else { return }
+        guard window != nil else { return }
         let title = element(app, kAXFocusedWindowAttribute).flatMap { str($0, kAXTitleAttribute) }
         let current = title.flatMap { profileDir(forWindowTitle: $0, loadProfiles()) }
         expectedProfile = current != nil && current != target ? target : nil
         switchDeadline = Date().addingTimeInterval(8)
+        // A switch on an earlier step counts too. Nothing is left to set up.
+        if expectedProfile != nil, step != .practice { startPractice() }
     }
 
     private func observePractice() {
         practiceTimer?.invalidate()
         practiceTimer = nil
+        if step == .accessibility, window != nil {
+            missingAccess = .current
+            practiceTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshAccess() }
+            }
+            return
+        }
         guard step == .practice, window != nil else { return }
         refreshPractice()
         practiceTimer = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshPractice() }
         }
+    }
+
+    private func refreshAccess() {
+        let previous = missingAccess, next = MissingAccess.current
+        guard next != previous else { return }
+        missingAccess = next
+        // permissionGranted() handles Accessibility once the app has started.
+        if previous == .profiles, next == nil { permissionGranted() }
     }
 
     private func refreshPractice() {
@@ -178,7 +228,7 @@ struct SetupView: View {
     private var title: String {
         switch guide.step {
         case .tabs: return "Put your tabs on the side"
-        case .accessibility: return "Allow profile switching"
+        case .accessibility: return guide.missingAccess == .profiles ? "Let ProfileSlide see your profiles" : "Allow profile switching"
         case .practice, .finished: return "Try your first switch"
         }
     }
@@ -187,9 +237,20 @@ struct SetupView: View {
         switch guide.step {
         case .tabs: return "In Chrome’s menu bar, choose View → Show Tabs Vertically. When the tabs are on the left, come back here to continue."
         case .accessibility:
-            if AXIsProcessTrusted() { return "Accessibility is enabled. ProfileSlide can recognize swipes over your tabs and bring the matching Chrome window forward." }
+            if guide.missingAccess == .profiles {
+                return "macOS is blocking Chrome’s profile list, so there are no profiles to show. In Full Disk Access, turn on ProfileSlide, click Choose Folders, then allow the Google folder. You don’t need to bypass system protections."
+            }
+            if guide.missingAccess == nil { return "Accessibility is enabled. ProfileSlide can recognize swipes over your tabs and bring the matching Chrome window forward." }
             return "ProfileSlide uses Accessibility to recognize swipes over your tabs and bring the matching Chrome window forward. Turn on ProfileSlide in Accessibility settings."
         case .practice, .finished: return guide.hint.instruction
+        }
+    }
+
+    private var accessButton: String {
+        switch guide.missingAccess {
+        case .accessibility: return "Open Accessibility Settings"
+        case .profiles: return "Open Full Disk Access Settings"
+        case nil: return "Continue"
         }
     }
 
@@ -203,7 +264,7 @@ struct SetupView: View {
                     .buttonStyle(.link).keyboardShortcut(.cancelAction)
                     .help("Resume from Settings → Show Setup Guide…")
             }
-            SetupIllustration(step: guide.step, openingDot: guide.hint.openingDot)
+            SetupIllustration(step: guide.step, profileAccess: guide.missingAccess == .profiles, openingDot: guide.hint.openingDot)
             Text(title).font(.title.weight(.semibold))
             Text(guide.launchError ?? detail).fixedSize(horizontal: false, vertical: true)
             if guide.step == .practice {
@@ -222,7 +283,7 @@ struct SetupView: View {
                     Button("My tabs are on the side") { guide.move(to: .accessibility) }
                         .keyboardShortcut(.defaultAction)
                 case .accessibility:
-                    Button(AXIsProcessTrusted() ? "Continue" : "Open Accessibility Settings", action: guide.openAccessibility)
+                    Button(accessButton, action: guide.openAccessibility)
                         .keyboardShortcut(.defaultAction)
                 case .practice, .finished:
                     if guide.hint == .showProfiles {

@@ -38,6 +38,15 @@ precondition(profiles[0].accountName == "Morgan" && profiles[0].email == "test@e
 precondition(profiles[0].color != nil && profiles[1].color == nil)
 precondition(!fileManager.fileExists(atPath: config.path))
 
+// A refused read is reported, unlike a missing file, and clears once access is allowed.
+let guarded = ProfileCatalog(localStateURL: state, configURL: config)
+try fileManager.setAttributes([.posixPermissions: 0], ofItemAtPath: state.path)
+precondition(guarded.loadProfiles().isEmpty && guarded.accessBlocked)
+try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: state.path)
+precondition(guarded.loadProfiles().count == 2 && !guarded.accessBlocked)
+let absent = ProfileCatalog(localStateURL: folder.appendingPathComponent("Absent"), configURL: config)
+precondition(absent.loadProfiles().isEmpty && !absent.accessBlocked)
+
 func rgb(_ color: NSColor?) -> Int? {
     color.map { Int(($0.redComponent * 255).rounded()) << 16 | Int(($0.greenComponent * 255).rounded()) << 8 | Int(($0.blueComponent * 255).rounded()) }
 }
