@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.36 (2026-12-30)
+
+- Guide users to allow Chrome's folder when macOS blocks it, and finish setup after any successful switch
+
 ## 0.0.35 (2026-12-23)
 
 - Dock slim profile dots below Chrome's New Tab button when the tab list is full
