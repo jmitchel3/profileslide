@@ -17,15 +17,15 @@ extension ProfileTheme {
 // SwiftUI views have a method named overlay.
 private func refreshDots() { overlay?.refresh() }
 
-/// Opens chrome://extensions in a window that is certain to belong to this profile.
-func openExtensionsPage(for dir: String) async throws {
+/// Opens one of Chrome's own pages in a window that is certain to belong to this profile.
+func openChromePage(_ url: String, for dir: String) async throws {
     guard let chrome = chromeApp() else { throw TabError.unavailable }
     let windows = try ChromeWindows(chrome)
     guard let index = windows.descriptions.firstIndex(where: { $0.dir == dir }) else { throw TabError.incomplete }
     let ax = windows.descriptions
     try await ChromeAutomation.shared.run(pid: chrome.processIdentifier) { browser in
         let window = try WindowMap(ax: ax, windows: browser.windows()).window(at: index)
-        try browser.openTab("chrome://extensions/", in: window.id)
+        try browser.openTab(url, in: window.id)
     }
     AXUIElementSetAttributeValue(windows.elements[index], kAXMainAttribute as CFString, kCFBooleanTrue)
     AXUIElementPerformAction(windows.elements[index], kAXRaiseAction as CFString)
@@ -37,13 +37,17 @@ struct ProfileThemeSection: View {
     let row: SettingsModel.Row
     @State private var chosen: ProfileTheme?
     @State private var installing = false
+    @State private var uninstalling = false
+    @State private var hasTheme = false
+    /// The theme in place when the install began, to notice Chrome loading a different one.
+    @State private var previous: ProfileTheme?
     @State private var isOpen = false
     @State private var installed: ProfileTheme?
     @State private var message: String?
 
-    /// Starts with the color picked in Chrome, which Chrome itself only shows as a pale tint.
+    /// Starts with the profile's own color if it isn't a preset: a custom theme, or the color picked in Chrome.
     private var swatches: [(name: String, theme: ProfileTheme)] {
-        guard installed == nil, let current = ProfileTheme(row.color),
+        guard let current = ProfileTheme(row.color),
               !ProfileTheme.presets.contains(where: { $0.theme == current }) else { return ProfileTheme.presets }
         return [("Current color", current)] + ProfileTheme.presets
     }
@@ -77,7 +81,7 @@ struct ProfileThemeSection: View {
                         Text("On Chrome’s Extensions page:").fontWeight(.medium)
                         Text("1. Turn on Developer mode, at the top right.")
                         Text("2. Choose Load unpacked.")
-                        Text("3. Press ⇧⌘G, paste, and press Return. Then choose Select.")
+                        Text("3. Press ⇧⌘G, paste, and press Return. Check that the folder is “\(chosen.folderName)”, then choose Select.")
                     }
                     HStack {
                         Text("Waiting for Chrome. This can take a few seconds after you finish.")
@@ -98,11 +102,35 @@ struct ProfileThemeSection: View {
                     }
                 }
             }
+            if hasTheme {
+                if uninstalling {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("On Chrome’s Appearance page:").fontWeight(.medium)
+                        Text("Next to Theme, choose Reset to default.")
+                    }
+                    HStack {
+                        Text("Waiting for Chrome. This can take a few seconds after you finish.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Cancel") { setUninstalling(false) }
+                    }
+                } else if !installing {
+                    HStack {
+                        Text(installed.map { "Installed theme: \($0.name)" } ?? "A Chrome theme is installed.")
+                        Spacer()
+                        if isOpen {
+                            Button("Uninstall Theme…") { uninstall() }
+                        } else if chosen == nil || chosen == installed {
+                            Button("Open Profile to Uninstall") { openProfile() }
+                        }
+                    }
+                }
+            }
             if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
         } header: {
             Text("Window Color")
         } footer: {
-            Text("Optional. Colors this profile’s windows, tab sidebar and dot. To go back, choose a color or reset the theme in Chrome’s Customize Chrome panel.")
+            Text("Optional. Colors this profile’s windows, tab sidebar and dot. Uninstalling a theme returns the profile to Chrome’s default look.")
         }
         .task {
             while !Task.isCancelled {
@@ -110,29 +138,49 @@ struct ProfileThemeSection: View {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
-        .onDisappear { setInstalling(false) }
+        .onDisappear { stopWaiting() }
     }
 
     private func choose(_ theme: ProfileTheme) {
         guard theme != chosen else { return }
         chosen = theme
         message = nil
-        setInstalling(false)
+        stopWaiting()
     }
 
     /// Keep the steps in view while Chrome is in front.
     private func setInstalling(_ value: Bool) {
         installing = value
+        uninstalling = false
         settingsWindow?.level = value ? .floating : .normal
     }
+
+    private func setUninstalling(_ value: Bool) {
+        installing = false
+        uninstalling = value
+        settingsWindow?.level = value ? .floating : .normal
+    }
+
+    private func stopWaiting() { setInstalling(false) }
 
     private func refresh() {
         isOpen = openProfileDirs().contains(row.id)
         let color = catalog.refreshThemeColor(row.id)
         installed = catalog.installedTheme(row.id)
-        if installing, installed == chosen {
-            setInstalling(false)
-            message = "Theme installed."
+        hasTheme = catalog.hasInstalledTheme(row.id)
+        if installing, let chosen {
+            if installed == chosen {
+                stopWaiting()
+                message = "Theme installed."
+            } else if let installed, installed != previous {
+                previous = installed
+                copyPath(chosen)
+                message = "Chrome loaded \(installed.name) instead of \(chosen.name). The path is copied again, so repeat steps 2 and 3."
+            }
+        } else if uninstalling, !hasTheme {
+            stopWaiting()
+            chosen = nil
+            message = "Theme uninstalled."
         }
         guard color != row.color else { return }
         settingsModel?.reload()
@@ -151,15 +199,28 @@ struct ProfileThemeSection: View {
 
     private func install(_ theme: ProfileTheme) {
         message = nil
-        do { _ = try theme.write(in: themesDir) } catch {
+        do { try theme.writeWithPresets(in: themesDir) } catch {
             message = "Couldn’t save the theme."
             return
         }
         copyPath(theme)
+        previous = installed
         setInstalling(true)
+        openPage("chrome://extensions")
+    }
+
+    /// Chrome leaves themes off its Extensions page. Its Appearance settings are where they are removed.
+    private func uninstall() {
+        chosen = nil
+        message = nil
+        setUninstalling(true)
+        openPage("chrome://settings/appearance")
+    }
+
+    private func openPage(_ url: String) {
         Task { @MainActor in
-            do { try await openExtensionsPage(for: row.id) } catch {
-                message = "Couldn’t open the page. In this profile, go to chrome://extensions."
+            do { try await openChromePage(url, for: row.id) } catch {
+                message = "Couldn’t open the page. In this profile, go to \(url)."
             }
         }
     }

@@ -58,10 +58,15 @@ func setPreferences(_ obj: Any, age: TimeInterval) throws {
 let themes = folder.appendingPathComponent("themes")
 let theme = ProfileTheme(rgb: 0x1f6b4a)
 let themeFolder = try theme.write(in: themes)
-precondition(themeFolder.lastPathComponent == "1F6B4A" && ProfileTheme(installedAt: themeFolder.path) == theme)
+precondition(themeFolder.lastPathComponent == "Green 1F6B4A" && ProfileTheme(installedAt: themeFolder.path) == theme)
 precondition(ProfileTheme(installedAt: themeFolder.appendingPathComponent("Cached Theme.pak").path) == theme)
 precondition(ProfileTheme(installedAt: themes.path) == nil)
 precondition(ProfileTheme.presets.first { $0.name == "Yellow" }!.theme.text.rgb == 0x17191b && theme.text.rgb == 0xffffff)
+let custom = ProfileTheme(rgb: 0x87ba81)
+try custom.writeWithPresets(in: themes)
+let written = try Set(fileManager.contentsOfDirectory(atPath: themes.path))
+precondition(written == Set(ProfileTheme.presets.map(\.theme.folderName) + ["Custom 87BA81"]))
+precondition((ProfileTheme.presets.map(\.theme) + [custom]).allSatisfy { ProfileTheme(installedAt: $0.folder(in: themes).path) == $0 })
 // An installed theme wins over the color Chrome remembers from its own picker.
 try setPreferences(["browser": ["theme": ["user_color2": 0x123456]],
                     "extensions": ["theme": ["id": "a", "pack": themeFolder.path]]], age: 10)
@@ -70,6 +75,10 @@ precondition(rgb(catalog.loadProfiles()[0].color) == 0x1f6b4a && catalog.install
 try setPreferences(["browser": ["theme": ["user_color2": 0x123456]],
                     "extensions": ["theme": ["id": "user_color_theme_id"]]], age: 20)
 precondition(rgb(catalog.refreshThemeColor("Profile 1")) == 0x123456 && catalog.installedTheme("Profile 1") == nil)
+precondition(!catalog.hasInstalledTheme("Profile 1"))
+// A theme whose folder is gone can still be uninstalled.
+try setPreferences(["extensions": ["theme": ["id": "a", "pack": themes.appendingPathComponent("gone").path]]], age: 30)
+precondition(catalog.refreshThemeColor("Profile 1") == nil && catalog.installedTheme("Profile 1") == nil && catalog.hasInstalledTheme("Profile 1"))
 print("Generated themes, readable text and installed theme colors passed")
 catalog.writeDefaultConfig()
 precondition(catalog.configEntries().map(\.dir) == ["Profile 1", "Default"])

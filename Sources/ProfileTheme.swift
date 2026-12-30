@@ -6,13 +6,18 @@ nonisolated struct ProfileTheme: Equatable, Sendable {
     let rgb: Int
 
     static let presets: [(name: String, theme: ProfileTheme)] = [
-        ("Blue", 0x1d4f91), ("Red", 0xcf432b), ("Yellow", 0xf0b323), ("Green", 0x1f6b4a),
+        ("Blue", 0x1d4f91), ("Red", 0xc62828), ("Yellow", 0xf0b323), ("Green", 0x1f6b4a),
         ("Teal", 0x0f6e78), ("Orange", 0xc4560f), ("Pink", 0xc2476b), ("Graphite", 0x3f4549),
     ].map { ($0.0, ProfileTheme(rgb: $0.1)) }
 
     init(rgb: Int) { self.rgb = rgb & 0xffffff }
 
     var hex: String { String(format: "%06X", rgb) }
+    private var presetName: String? { Self.presets.first { $0.theme == self }?.name }
+    /// What the app calls this color, and what Chrome calls the theme.
+    var name: String { presetName ?? "Custom \(hex)" }
+    /// Names the color, so the right folder is easy to spot in Chrome's file picker.
+    var folderName: String { presetName.map { "\($0) \(hex)" } ?? name }
     private var channels: [Int] { [rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255] }
 
     /// WCAG relative luminance.
@@ -47,10 +52,10 @@ nonisolated struct ProfileTheme: Equatable, Sendable {
             // Without these, pages flash the toolbar color before they paint.
             "ntp_background": [255, 255, 255], "ntp_text": [23, 25, 27],
         ]
-        return ["manifest_version": 3, "version": "1.0", "name": "ProfileSlide #\(hex)", "theme": ["colors": colors]]
+        return ["manifest_version": 3, "version": "1.0", "name": "ProfileSlide \(name)", "theme": ["colors": colors]]
     }
 
-    func folder(in root: URL) -> URL { root.appendingPathComponent(hex, isDirectory: true) }
+    func folder(in root: URL) -> URL { root.appendingPathComponent(folderName, isDirectory: true) }
 
     /// One folder per color. Chrome keeps reading it, so existing folders are never removed.
     func write(in root: URL) throws -> URL {
@@ -59,6 +64,12 @@ nonisolated struct ProfileTheme: Equatable, Sendable {
         try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
             .write(to: folder.appendingPathComponent("manifest.json"), options: .atomic)
         return folder
+    }
+
+    /// Writes every preset along with this theme, so all of them are there to pick in Chrome.
+    func writeWithPresets(in root: URL) throws {
+        for preset in Self.presets { _ = try preset.theme.write(in: root) }
+        _ = try write(in: root)
     }
 
     /// The frame color of an installed theme, ours or from the Chrome Web Store.

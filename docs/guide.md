@@ -93,9 +93,11 @@ Chrome’s own color picker gives windows a pale tint. ProfileSlide has optional
 
 1. In Settings, click the palette next to a profile. Under **Window Color**, pick a color and choose **Install Theme…**. ProfileSlide copies the theme’s folder path and opens Chrome’s Extensions page in that profile.
 2. Turn on **Developer mode** at the top right, then choose **Load unpacked**.
-3. Press ⇧⌘G, paste, and press Return. Then choose **Select**.
+3. Press ⇧⌘G, paste, and press Return. Check that the folder has the color’s name, then choose **Select**. If Chrome loads a different color, ProfileSlide tells you and copies the path again.
 
-Chrome doesn’t let other apps install themes, so you do steps 2 and 3 once for each color in each profile. Themes stay in `~/Library/Application Support/ProfileSlide/themes/`. Keep the folder: Chrome loads them from there. To go back, choose a color or reset the theme in Chrome’s **Customize Chrome** panel.
+Chrome doesn’t let other apps install themes, so you do steps 2 and 3 once for each color in each profile. Themes stay in `~/Library/Application Support/ProfileSlide/themes/`. Keep the folder: Chrome loads them from there.
+
+To uninstall a theme, choose **Uninstall Theme…** under **Window Color**. ProfileSlide opens Chrome’s Appearance settings in that profile. Next to **Theme**, choose **Reset to default**. Chrome doesn’t list themes on its Extensions page.
 
 Themes from the Chrome Web Store work too. The dot picks up their color.
 

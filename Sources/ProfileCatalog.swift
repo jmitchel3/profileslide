@@ -70,7 +70,7 @@ final class ProfileCatalog {
                        blue: CGFloat(u & 0xff) / 255, alpha: 1)
     }
 
-    private var cachedThemeColors: [String: (mtime: Date?, color: NSColor?, theme: ProfileTheme?)] = [:]
+    private var cachedThemeColors: [String: (mtime: Date?, color: NSColor?, theme: ProfileTheme?, hasTheme: Bool)] = [:]
 
     /// The color Chrome themes the profile's windows with, from its Preferences file (cached by mtime).
     private func themeColor(_ dir: String) -> NSColor? {
@@ -81,12 +81,14 @@ final class ProfileCatalog {
         }
         var resolved: NSColor?
         var theme: ProfileTheme?
+        var hasTheme = false
         if let data = try? Data(contentsOf: url),
            let prefs = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             let browserTheme = (prefs["browser"] as? [String: Any])?["theme"] as? [String: Any]
             // Chrome removes the path when the user goes back to one of its own colors.
             if let pack = ((prefs["extensions"] as? [String: Any])?["theme"] as? [String: Any])?["pack"] as? String,
                !pack.isEmpty {
+                hasTheme = true
                 theme = ProfileTheme(installedAt: pack)
                 resolved = argbColor(theme?.rgb)
             } else if (browserTheme?["is_grayscale2"] as? Bool) != true {
@@ -97,7 +99,7 @@ final class ProfileCatalog {
                 }
             }
         }
-        cachedThemeColors[dir] = (mtime, resolved, theme)
+        cachedThemeColors[dir] = (mtime, resolved, theme, hasTheme)
         return resolved
     }
 
@@ -112,6 +114,12 @@ final class ProfileCatalog {
     func installedTheme(_ dir: String) -> ProfileTheme? {
         _ = themeColor(dir)
         return cachedThemeColors[dir]?.theme
+    }
+
+    /// Whether the profile has any theme installed, even one whose color can't be read.
+    func hasInstalledTheme(_ dir: String) -> Bool {
+        _ = themeColor(dir)
+        return cachedThemeColors[dir]?.hasTheme ?? false
     }
 
     /// All Chrome profiles in Chrome's own order, re-read when Local State changes.
