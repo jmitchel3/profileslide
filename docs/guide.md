@@ -24,6 +24,7 @@ The guide appears automatically once. **Finish later**, Esc, or closing the wind
 
 ## All features
 
+- With a mouse or remote desktop, drag from one dot to another and release to switch. Release outside the dots to cancel. Horizontal scrolling also works over the dots or tab sidebar.
 - Swipe left or right on the sidebar to select the next or previous profile in dot order, with live swipe feedback, trackpad haptics, and a frosted-glass profile switch HUD. Open profiles come forward immediately. For a closed profile, choose **Open** or press Return to open it, press Esc to cancel, or swipe again to keep browsing (or turn off confirmation to open immediately).
 - **Unified Window Mode**: switching to another open profile on the same display automatically aligns its window frame to the current window so Chrome feels like one browser.
 - **Interactive profile dots** at the bottom of the sidebar tracked in real time via `AXObserver`: hover to preview name and shortcut, click to jump/open, **⌥-click** to move the current tab to that profile, or right-click to switch, move tabs, or **Sleep** (save tabs & close window to free RAM).

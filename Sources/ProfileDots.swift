@@ -365,13 +365,35 @@ final class DotsView: NSView {
     @objc func openSettings() { showSettings() }
     @objc func quit() { quitCompletely() }
 
+    private var pressedDot: String?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // The visual effect backdrop is decorative. Keep drag tracking here.
+        super.hitTest(point) == nil ? nil : self
+    }
+
     override func mouseDown(with event: NSEvent) {
+        pressedDot = nil
         let p = convert(event.locationInWindow, from: nil)
         guard let i = dotIndex(at: p), profiles.indices.contains(i) else { return }
         if event.modifierFlags.contains(.option), dots.indices.contains(i), !dots[i].active {
             moveCurrentTab(to: profiles[i])
         } else {
-            activateProfile(profiles[i])
+            pressedDot = profiles[i].dir
+            hoveredIndex = i
         }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard pressedDot != nil else { return }
+        mouseMoved(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { pressedDot = nil }
+        guard let pressedDot, profiles.contains(where: { $0.dir == pressedDot }) else { return }
+        mouseMoved(with: event)
+        guard let index = hoveredIndex else { return }
+        activateProfile(profiles[index])
     }
 }

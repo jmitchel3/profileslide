@@ -2,6 +2,11 @@ import Cocoa
 import ApplicationServices
 
 func isOverSidebar(_ p: CGPoint, chromePid: pid_t) -> Bool {
+    // The floating dots belong to ProfileSlide, so Chrome's AX hit test
+    // alone rejects swipes starting directly on them.
+    if let panel = overlay?.panel, panel.isVisible,
+       let height = NSScreen.screens.first?.frame.height,
+       panel.frame.contains(CGPoint(x: p.x, y: height - p.y)) { return true }
     // Fast-path bounds check against cached AX geometry avoids AX IPC on 95%+ of page scrolls.
     if let winFrame = overlay?.lastWindowFrame, !winFrame.contains(p) {
         return false
@@ -42,10 +47,13 @@ func handleScroll(_ event: CGEvent) -> CGEvent? {
         return event
     }
     let prefs = preferences()
+    let dx = event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2)
+    let dy = event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1)
+    let useLines = dx == 0 && dy == 0
     let action = gesture.handle(phase: event.getIntegerValueField(.scrollWheelEventScrollPhase),
                                 momentum: event.getIntegerValueField(.scrollWheelEventMomentumPhase),
-                                dx: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2),
-                                dy: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1),
+                                dx: useLines ? 10 * event.getDoubleValueField(.scrollWheelEventDeltaAxis2) : dx,
+                                dy: useLines ? 10 * event.getDoubleValueField(.scrollWheelEventDeltaAxis1) : dy,
                                 threshold: prefs.swipeSensitivity.threshold,
                                 reversed: prefs.reverseSwipe,
                                 overSidebar: isOverSidebar(event.location, chromePid: chrome.processIdentifier))

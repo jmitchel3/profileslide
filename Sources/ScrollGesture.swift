@@ -1,10 +1,12 @@
 import CoreGraphics
+import Foundation
 
 struct ScrollGesture {
     enum Action: Equatable {
         case pass, suppress, switchProfile(Int)
     }
 
+    private var lastWheelTime: Double?
     private var awaitingBegin = false
     private var inSidebar = false
     private var dx = 0.0, dy = 0.0
@@ -15,6 +17,7 @@ struct ScrollGesture {
     private(set) var progress = 0.0
 
     mutating func handle(phase rawPhase: Int64, momentum: Int64, dx: Double, dy: Double,
+                         time: Double = ProcessInfo.processInfo.systemUptime,
                          threshold: Double = 40, reversed: Bool = false,
                          overSidebar: @autoclosure () -> Bool) -> Action {
         if momentum != 0 {
@@ -22,7 +25,28 @@ struct ScrollGesture {
             if momentum == CGMomentumScrollPhase.end.rawValue { suppressMomentum = false }
             return action
         }
-        guard rawPhase != 0, let phase = CGScrollPhase(rawValue: UInt32(truncatingIfNeeded: rawPhase)) else { return .pass }
+        // Remote clients and scroll wheels may send deltas without begin/end.
+        // Treat one burst as one swipe and never leave progress on screen.
+        if rawPhase == 0 {
+            guard dx != 0, abs(dx) > 2 * abs(dy) else {
+                self = ScrollGesture()
+                return .pass
+            }
+            if let lastWheelTime, time - lastWheelTime < 0.25 {
+                guard inSidebar, overSidebar() else {
+                    self = ScrollGesture()
+                    return .pass
+                }
+            } else {
+                self = ScrollGesture()
+                inSidebar = overSidebar()
+            }
+            lastWheelTime = time
+            defer { progress = 0 }
+            return accumulate(dx, dy, threshold, reversed)
+        }
+        if lastWheelTime != nil { self = ScrollGesture() }
+        guard let phase = CGScrollPhase(rawValue: UInt32(truncatingIfNeeded: rawPhase)) else { return .pass }
         if phase == .mayBegin || (phase == .began && !awaitingBegin) {
             self = ScrollGesture()
             inSidebar = overSidebar()
@@ -35,6 +59,10 @@ struct ScrollGesture {
                 suppressMomentum = keepMomentum
             }
         }
+        return accumulate(dx, dy, threshold, reversed)
+    }
+
+    private mutating func accumulate(_ dx: Double, _ dy: Double, _ threshold: Double, _ reversed: Bool) -> Action {
         guard inSidebar else { return .pass }
         self.dx += dx
         self.dy += dy

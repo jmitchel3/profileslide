@@ -34,6 +34,21 @@ gesture = ScrollGesture()
 precondition(scroll(0, 2) == .pass)
 precondition(scroll(2, dx: 60, sidebar: true) == .pass)
 precondition(scroll(0, dy: 50, sidebar: true) == .pass)
+// Horizontal wheel events without native gesture phases.
+var wheel = ScrollGesture()
+func roll(_ time: Double, _ dx: Double, _ dy: Double = 0, sidebar: Bool = true) -> ScrollGesture.Action {
+    wheel.handle(phase: 0, momentum: 0, dx: dx, dy: dy, time: time, overSidebar: sidebar)
+}
+precondition(roll(1, 60, sidebar: false) == .pass)
+precondition(roll(2, 10, 40) == .pass)
+precondition(roll(3, 25) == .suppress && wheel.progress == 0)
+precondition(roll(3.1, 25) == .switchProfile(-1))
+precondition(roll(3.2, 80) == .suppress)
+precondition(roll(4, -25) == .suppress)
+precondition(roll(4.4, -25) == .suppress)
+precondition(roll(4.5, -30) == .switchProfile(1))
+precondition(roll(4.6, -80, sidebar: false) == .pass)
+precondition(wheel.handle(phase: 1, momentum: 0, dx: 60, dy: 0, overSidebar: true) == .switchProfile(-1))
 print("Gesture replays passed")
 
 let ada = Profile(dir: "Default", name: "Work", email: "one@example.com", color: nil, accountName: "Ada")
