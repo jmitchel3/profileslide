@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.37 (2026-12-30)
+
+- Add Uninstall Theme, name theme folders by color, and warn when Chrome loads a different theme
+
 ## 0.0.36 (2026-12-30)
 
 - Guide users to allow Chrome's folder when macOS blocks it, and finish setup after any successful switch
