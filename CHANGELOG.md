@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.38 (2026-12-30)
+
+- Slide between profile dots by dragging or scrolling horizontally over a remote desktop
+
 ## 0.0.37 (2026-12-30)
 
 - Add Uninstall Theme, name theme folders by color, and warn when Chrome loads a different theme
