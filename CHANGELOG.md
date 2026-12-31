@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.40 (2026-12-31)
+
+- Recognize short Magic Mouse swipes, add optional whole-window switching and reset Chrome themes per profile
+
 ## 0.0.39 (2026-12-30)
 
 - Scroll vertically over profile dots, recognize covered sidebars and verify Chrome window focus
