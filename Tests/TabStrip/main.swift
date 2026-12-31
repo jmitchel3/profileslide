@@ -7,6 +7,9 @@ final class AXUIElement: NSObject {
     var kids: [AXUIElement]
     var selected = false
     var title = "Tab"
+    var url: URL?
+    var identifier: String?
+    var enabled = true
     var rect = CGRect(x: 0, y: 0, width: 120, height: 30)
 
     init(_ kind: String, _ kids: [AXUIElement] = []) {
@@ -50,6 +53,7 @@ func str(_ e: AXUIElement, _ name: String) -> String? {
     switch name {
     case kAXSubroleAttribute: return e.kind == "AXWindow" ? kAXStandardWindowSubrole : "AXTabButton"
     case kAXTitleAttribute: return e.title
+    case "AXDOMIdentifier": return e.identifier
     default: return nil
     }
 }
@@ -57,6 +61,8 @@ func attr(_ e: AXUIElement, _ name: String) -> Any? {
     reads += 1
     switch name {
     case kAXSelectedAttribute: return e.selected
+    case kAXURLAttribute: return e.url
+    case kAXEnabledAttribute: return e.enabled
     case kAXValueAttribute: return e.selected ? 1 : 0
     default: return nil
     }
@@ -217,3 +223,33 @@ precondition(dotsPlacement(sidebar: sidebarRect, window: chromeRect, newTab: new
 precondition(dotsPlacement(sidebar: sidebarRect, window: sidebarRect, newTab: newTab(1064))
     == DotsPlacement(maxY: 1056, compact: false))
 print("Profile dots placement checks passed")
+
+// Theme reset is scoped to Chrome's own Appearance document and exact
+// control, including when a page contains a misleadingly named button.
+let themeButton = AXUIElement("AXButton")
+themeButton.title = "Reset to default theme"
+let appearance = AXUIElement("AXWebArea", [AXUIElement("AXGroup", [themeButton])])
+let themeWindow = AXUIElement("AXWindow", [AXUIElement("AXGroup", [appearance])])
+presses = []
+for address in ["https://example.com", "chrome://settings/reset", "chrome://settings/appearanceFake"] {
+    appearance.url = URL(string: address)
+    precondition(!ChromeThemeReset.press(in: themeWindow) { true })
+}
+appearance.url = URL(string: ChromeThemeReset.appearance)
+let nestedPage = AXUIElement("AXWindow", [AXUIElement("AXWebArea", [appearance])])
+precondition(!ChromeThemeReset.press(in: nestedPage) { true })
+precondition(!ChromeThemeReset.press(in: themeWindow) { false })
+themeButton.enabled = false
+precondition(!ChromeThemeReset.press(in: themeWindow) { true })
+themeButton.enabled = true
+themeButton.title = "Reset settings"
+precondition(!ChromeThemeReset.press(in: themeWindow) { true })
+precondition(presses.isEmpty)
+themeButton.title = "Reset to default theme"
+precondition(ChromeThemeReset.press(in: themeWindow) { true })
+precondition(presses == [themeButton])
+themeButton.title = "Localized button label"
+themeButton.identifier = "useDefault"
+precondition(ChromeThemeReset.press(in: themeWindow) { true })
+precondition(presses == [themeButton, themeButton])
+print("Chrome Appearance URL, theme button identity, focus and disabled control checks passed")

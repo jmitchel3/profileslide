@@ -55,7 +55,7 @@ enum PracticeHint: Equatable {
         case .showProfiles: return "In ProfileSlide Settings, turn on Show for your current profile and at least one other."
         case .regularWindow: return "Open a regular window for one of your Chrome profiles so ProfileSlide can identify it."
         case .openDot(let name): return "Only one profile has a window open. Click the dimmed dot for \(name) at the bottom of the sidebar to open it."
-        case .swipe: return "Move the pointer over the tabs and swipe sideways on your trackpad or Magic Mouse. You can also scroll up or down over the dots."
+        case .swipe: return "Point at the tabs or dots. Slide one finger sideways on a Magic Mouse or two on a trackpad. You can also scroll up or down over the dots."
         }
     }
 }

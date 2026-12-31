@@ -16,7 +16,7 @@ Chrome profiles keep accounts, logins and tabs apart. Getting between them means
 
 ### Swipe to switch
 
-Slide two fingers over Chrome’s vertical tab sidebar, on a trackpad or Magic Mouse. Or press `⌃1` to `⌃9`, or click a profile’s dot at the bottom of the sidebar. The next profile’s window lines up with the one you left.
+Point at Chrome’s vertical tabs or the profile dots. Slide **one finger on a Magic Mouse** or **two fingers on a trackpad** sideways. To switch while pointing at a page, enable **Swipe anywhere in the Chrome window** in Settings. You can also press `⌃1` to `⌃9`, or click a profile’s dot at the bottom of the sidebar. The next profile’s window lines up with the one you left.
 
 ### Search tabs across every profile
 
@@ -30,7 +30,7 @@ Send GitHub links from Slack to Work and everything else to Personal. Set rules 
 
 ### Give each profile its own color
 
-Optional Chrome themes are built in, in any solid color, so you can tell Work from Personal at a glance. Chrome asks you to load each theme yourself, and the [guide](docs/guide.md#coloring-each-profiles-windows) shows how.
+Optional Chrome themes are built in, in any solid color, so you can tell Work from Personal at a glance. The [guide](docs/guide.md#coloring-each-profiles-windows) shows how to load a theme in Chrome and restore the default with **Reset Theme…**.
 
 ### Sleep profiles you’re not using
 
@@ -77,7 +77,8 @@ If I dismiss it, I can resume anytime in Settings > Show Setup Guide.
 2. Explain that ProfileSlide needs Accessibility to recognize swipes and bring Chrome windows
    forward. Have me enable ProfileSlide in System Settings > Privacy & Security > Accessibility.
    The guide advances when macOS grants access. If access is already allowed, choose Continue.
-3. Help me switch to another Chrome profile. Swipe sideways over the tab sidebar.
+3. Help me switch to another Chrome profile. Swipe sideways over the tab sidebar with one
+   finger on a Magic Mouse or two on a trackpad.
    If the other profile is closed, choose Open when prompted. If I have
    only one profile, show me Chrome’s profile icon > Add Chrome profile, or let me finish later.
    Wait until I see the other profile’s window.

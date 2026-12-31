@@ -188,6 +188,9 @@ final class DotsView: NSView {
         })
     }
 
+    override func scrollWheel(with event: NSEvent) { handleAppKitGesture(event) }
+    override func swipe(with event: NSEvent) { handleAppKitGesture(event) }
+
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         hoveredIndex = dotIndex(at: p)

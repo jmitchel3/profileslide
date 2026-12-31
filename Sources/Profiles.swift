@@ -52,6 +52,7 @@ struct AppPreferences: Equatable {
     var showSwitchHUD = true
     var hapticFeedback = true
     var reverseSwipe = false
+    var swipeEntireWindow = false
     var swipeSensitivity: SwipeSensitivity = .balanced
     var confirmClosedProfiles = true
     var showMenuBarItem = false
@@ -67,6 +68,7 @@ struct AppPreferences: Equatable {
         syncWindowFrame = (json["syncWindowFrame"] as? Bool) ?? true
         showSwitchHUD = (json["showSwitchHUD"] as? Bool) ?? true
         hapticFeedback = (json["hapticFeedback"] as? Bool) ?? true
+        swipeEntireWindow = (json["swipeEntireWindow"] as? Bool) ?? false
         reverseSwipe = (json["reverseSwipe"] as? Bool) ?? false
         swipeSensitivity = SwipeSensitivity(rawValue: json["swipeSensitivity"] as? String ?? "") ?? .balanced
         confirmClosedProfiles = (json["confirmClosedProfiles"] as? Bool) ?? true
@@ -83,6 +85,7 @@ struct AppPreferences: Equatable {
             "showSwitchHUD": showSwitchHUD,
             "hapticFeedback": hapticFeedback,
             "reverseSwipe": reverseSwipe,
+            "swipeEntireWindow": swipeEntireWindow,
             "swipeSensitivity": swipeSensitivity.rawValue,
             "confirmClosedProfiles": confirmClosedProfiles,
             "showMenuBarItem": showMenuBarItem,

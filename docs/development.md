@@ -15,9 +15,9 @@ To keep the permission across rebuilds, sign with a stable identity. `build.sh` 
 
 ## How it works
 
-- The event tap switches profiles by swipe when Chrome is frontmost and the gesture starts over Chrome's vertical tab strip, which Chrome exposes to the Accessibility API as a tall `AXTabGroup`. Its live frame is used, so resizing the sidebar just works.
+- With Chrome in front, the event tap uses the overlay’s verified tab strip frame to recognize horizontal swipes. The dots also accept vertical scrolling. Optional whole-window swipes require an identified, focused profile. AppKit handles discrete swipes and scrolls that miss the tap. Both input paths use the same direction and sensitivity settings for scrolling.
 - Chrome suffixes window titles with the profile name when more than one profile exists. That maps windows to profiles listed in Chrome's `Local State` file.
-- Profile colors come from each profile's theme in its `Preferences` file. If a theme is installed, that file has its folder, and the color comes from the theme's `manifest.json`.
+- Profile colors come from each profile's theme in its `Preferences` file. If a theme is installed, that file has its folder, and the color comes from the theme's `manifest.json`. Reset uses the theme-specific Accessibility button on Chrome’s Appearance page and checks Preferences for the result.
 - The dots are a borderless, non-activating panel positioned over the bottom of the sidebar.
 
 ## Testing

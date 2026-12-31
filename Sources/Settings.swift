@@ -210,7 +210,7 @@ struct ProfileRow: View {
                 Image(systemName: "paintpalette").foregroundStyle(.secondary).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Choose a window color")
+            .help("Choose a window color or reset the theme")
             .accessibilityLabel("Window color for \(row.name)")
             Button(action: onDetails) {
                 HStack(spacing: 3) {
@@ -330,7 +330,7 @@ struct SettingsView: View {
                     AppIconTile()
                     VStack(alignment: .leading, spacing: 2) {
                         Text(appDisplayName).font(.headline)
-                        Text("Swipe sideways on Chrome's tab sidebar to move between profiles.")
+                        Text("Swipe sideways with one finger on a Magic Mouse or two on a trackpad.")
                             .font(.callout).foregroundStyle(.secondary)
                     }
                 }
@@ -362,7 +362,7 @@ struct SettingsView: View {
             } header: {
                 Text("Profiles")
             } footer: {
-                Text("Drag to reorder. Click an icon to change its emoji, or the palette to give the profile’s Chrome windows a solid color. Hold ⌥ and click a dot to move the current tab to that profile; right-click a dot to sleep or switch.")
+                Text("Drag to reorder. Click an icon to change its emoji, or the palette to set or reset the profile’s theme. Hold ⌥ and click a dot to move the current tab to that profile. Right-click a dot to sleep or switch.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
@@ -375,10 +375,13 @@ struct SettingsView: View {
                     ForEach(SwipeSensitivity.allCases) { Text($0.title).tag($0) }
                 }
                 Toggle("Reverse swipe direction", isOn: $model.prefs.reverseSwipe)
+                Toggle("Swipe anywhere in the Chrome window", isOn: $model.prefs.swipeEntireWindow)
             } header: {
                 Text("Switching & Feel")
             } footer: {
-                Text("Matching window frames aligns open profiles on the same display so Chrome feels like one unified browser.")
+                Text(model.prefs.swipeEntireWindow
+                     ? "Sideways swipes switch profiles throughout the focused window, replacing horizontal page scrolling and back or forward gestures."
+                     : "Start a sideways swipe over Chrome’s vertical tabs or the profile dots. Pages keep their usual scroll and navigation gestures.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
 

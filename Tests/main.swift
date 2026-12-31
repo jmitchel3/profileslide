@@ -171,13 +171,14 @@ print("Gesture sensitivity & progress checks passed")
 // Preferences round-trip and ClosedProfileAction confirmClosed toggle.
 var prefs = AppPreferences()
 precondition(prefs.syncWindowFrame && prefs.showSwitchHUD && prefs.hapticFeedback && prefs.confirmClosedProfiles && prefs.lockPinnedTabs && prefs.lockTabGroups)
-precondition(!prefs.showMenuBarItem)
+precondition(!prefs.showMenuBarItem && !prefs.swipeEntireWindow && !AppPreferences(json: [:]).swipeEntireWindow)
 precondition(!AppPreferences(json: [:]).showMenuBarItem)
 precondition(AppPreferences(json: [:]).lockPinnedTabs)
 precondition(AppPreferences(json: [:]).lockTabGroups)
 prefs.syncWindowFrame = false
 prefs.swipeSensitivity = .firm
 prefs.reverseSwipe = true
+prefs.swipeEntireWindow = true
 prefs.confirmClosedProfiles = false
 prefs.showMenuBarItem = true
 prefs.lockPinnedTabs = false

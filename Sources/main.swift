@@ -1,5 +1,5 @@
 // Profile switching for Google Chrome on macOS:
-// horizontal two-finger swipe over Chrome's vertical tab sidebar, interactive profile dots,
+// horizontal swipe over Chrome's vertical tab sidebar, interactive profile dots,
 // unified window alignment, Quick Switcher, Move Tab, Sleep Profile, and menu bar companion.
 // Logs to ~/Library/Logs/ProfileSlide/poc.log
 

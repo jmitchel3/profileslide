@@ -19,6 +19,7 @@ final class Overlay {
     private var bottomButton: AXUIElement?
     private(set) var lastSidebarFrame: CGRect?
     private(set) var lastWindowFrame: CGRect?
+    private(set) var canSwipeAcrossWindow = false
     private var axObserver: AXObserver?
     private var observedPid: pid_t = 0
     private var observedWindow: AXUIElement?
@@ -42,8 +43,10 @@ final class Overlay {
         panel.contentView = view
 
         let nc = NSWorkspace.shared.notificationCenter
-        nc.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.chromeActivityChanged() }
+        for note in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didWakeNotification] {
+            nc.addObserver(forName: note, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.chromeActivityChanged() }
+            }
         }
         chromeActivityChanged()
     }
@@ -110,6 +113,7 @@ final class Overlay {
 
     func chromeActivityChanged() {
         if let chrome = chromeApp(), chrome.isActive {
+            installTap()
             installObserver(for: chrome.processIdentifier)
             if timer == nil {
                 // Lightweight fallback heartbeat for sidebar drag-resizes Chrome doesn't emit window AX events for.
@@ -119,8 +123,8 @@ final class Overlay {
             }
             refresh()
         } else {
-            gesture = ScrollGesture()
-            view.swipeProgress = 0
+            resetSwipe()
+            canSwipeAcrossWindow = false
             window = nil
             lastSidebarFrame = nil
             lastWindowFrame = nil
@@ -203,6 +207,7 @@ final class Overlay {
     }
 
     func refresh() {
+        canSwipeAcrossWindow = false
         guard let chrome = chromeApp(), chrome.isActive else { panel.orderOut(nil); return }
         installObserver(for: chrome.processIdentifier)
         let app = chromeAX(chrome)
@@ -224,11 +229,13 @@ final class Overlay {
         let focusedDir = profileDir(forWindowTitle: title, loadProfiles())
         profileRecency.note(focusedDir)
         noteProfileActivity(focusedDir)
-        guard let f = sidebar, f.width > Self.minimumDotsWidth else { panel.orderOut(nil); return }
-
+        // Chrome can finish writing a theme reset after Settings closes,
+        // without changing Local State. Keep the active profile's dot fresh.
+        if let focusedDir { _ = catalog.refreshTheme(focusedDir) }
         let all = orderedProfiles(includeHidden: true)
         let visible = all.filter { !$0.settings.hidden }
-        guard visible.count > 1 else { panel.orderOut(nil); return }
+        canSwipeAcrossWindow = focusedDir != nil && visible.count > 1
+        guard let f = sidebar, f.width > Self.minimumDotsWidth, visible.count > 1 else { panel.orderOut(nil); return }
         let wp = WindowProfiles(app: app, focused: w, profiles: all)
         view.update(visible, windows: wp)
         if let focusedDir = wp.focusedDir, let fp = all.first(where: { $0.dir == focusedDir }) {

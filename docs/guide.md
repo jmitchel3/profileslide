@@ -18,9 +18,11 @@ The first launch opens an illustrated guide.
 
 1. In Chrome, choose **View → Show Tabs Vertically**. Return to ProfileSlide and select **My tabs are on the side**. [Chrome’s vertical tabs guide](https://support.google.com/chrome/answer/2391819?hl=en)
 2. Choose **Open Accessibility Settings** and turn on **ProfileSlide**. If access is already allowed, choose **Continue**. If macOS blocks Chrome’s profile list, the guide then asks you to choose **Open Full Disk Access Settings**. Turn on **ProfileSlide**, click **Choose Folders** and allow the **Google** folder.
-3. Swipe sideways over the sidebar. If the profile is closed, choose **Open** when prompted. You can also click a dimmed dot to open that profile directly. If you have one profile, use Chrome’s profile icon to add a second. [Chrome’s profiles guide](https://support.google.com/chrome/answer/2364824?hl=en)
+3. Point at the sidebar or profile dots. Slide one finger sideways on a Magic Mouse or two fingers on a trackpad, without clicking. If the profile is closed, choose **Open** when prompted. You can also click a dimmed dot to open that profile directly. If you have one profile, use Chrome’s profile icon to add a second. [Chrome’s profiles guide](https://support.google.com/chrome/answer/2364824?hl=en)
 
 The guide appears automatically once. **Finish later**, Esc, or closing the window saves your place. Open **Settings → Show Setup Guide…** to resume. Once you switch profiles successfully, the guide closes and the same Settings button lets you replay it.
+
+Under **Settings → Switching & Feel**, choose **Light** for shorter swipes or **Reverse swipe direction** to swap left and right. **Swipe anywhere in the Chrome window** also lets you start a swipe over a page. This is off by default because it replaces horizontal page scrolling and swipe navigation in the focused window. Vertical page scrolling still works.
 
 ## All features
 
@@ -98,7 +100,9 @@ Chrome’s own color picker gives windows a pale tint. ProfileSlide has optional
 
 Chrome doesn’t let other apps install themes, so you do steps 2 and 3 once for each color in each profile. Themes stay in `~/Library/Application Support/ProfileSlide/themes/`. Keep the folder: Chrome loads them from there.
 
-To uninstall a theme, choose **Uninstall Theme…** under **Window Color**. ProfileSlide opens Chrome’s Appearance settings in that profile. Next to **Theme**, choose **Reset to default**. Chrome doesn’t list themes on its Extensions page.
+To restore the default, click the palette next to the profile in **Settings**. Under **Window Color**, choose **Reset Theme…** and confirm the profile name. If it’s closed, open it first. This works for Chrome’s built-in colors and installed themes. ProfileSlide keeps the theme folders so other profiles can keep using them.
+
+ProfileSlide opens that profile’s **Appearance** settings and tries to press Chrome’s theme reset button. If Chrome needs you to finish, choose **Reset to default** next to **Theme** on `chrome://settings/appearance`. Leave the separate **Reset settings** page alone. It changes other browser preferences too.
 
 Themes from the Chrome Web Store work too. The dot picks up their color.
 
